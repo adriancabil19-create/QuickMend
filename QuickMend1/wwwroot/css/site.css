@@ -2167,13 +2167,16 @@ textarea.form-input { min-height: 0; line-height: 1.45; resize: vertical; }
 }
 /* Narrow screens: icons only, and keyboard focus expands it like hover. */
 @media (max-width: 1099px) {
-    .sidebar:focus-within { width: 248px; }
-    .sidebar:focus-within .sidebar-tagline,
-    .sidebar:focus-within .user-info,
-    .sidebar:focus-within .sidebar-brand,
-    .sidebar:focus-within .logout-label,
-    .sidebar:focus-within .menu-text { opacity: 1 !important; visibility: visible !important; }
+    .sidebar:has(:focus-visible) { width: 248px; }
+    .sidebar:has(:focus-visible) .sidebar-tagline,
+    .sidebar:has(:focus-visible) .user-info,
+    .sidebar:has(:focus-visible) .sidebar-brand,
+    .sidebar:has(:focus-visible) .logout-label,
+    .sidebar:has(:focus-visible) .menu-text { opacity: 1 !important; visibility: visible !important; }
 }
+/* clip, not hidden: a hidden-overflow box can be scrolled sideways by the
+   browser when a menu button gets focus, which cut the labels off on the left. */
+.sidebar { overflow: clip; flex: none; }
 
 /* Cards, headers, tables */
 .stats-row { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
@@ -2290,7 +2293,7 @@ textarea.form-input { min-height: 0; line-height: 1.45; resize: vertical; }
 /* Clinical forms & profile: calmer headers, visible field edges */
 .form-header-area { border-bottom: 1px solid var(--line); }
 .form-header-area h2 { color: var(--ink); }
-.section-label { color: var(--accent); }
+.section-label { color: #fff; font-size: 0.9rem; line-height: 1.3; }
 .form-underline-input, .input-grp input, .input-grp select, .input-grp textarea { border-bottom-color: var(--input-border) !important; }
 .profile-meta-row.stat-card { border: 1px solid var(--line); }
 .main-workspace-card { min-height: 0; padding: 0; display: block; border: 1px solid var(--line); }
@@ -2382,5 +2385,10 @@ button.menu-item:hover, button.menu-item.active { background: rgb(255 255 255 / 
 @media (min-width: 1100px) {
     .sidebar:not(:hover) .sidebar-logout-btn .logout-label { display: inline; }
 }
-.sidebar:focus-within .sidebar-logout-btn .logout-label { display: inline; }
+.sidebar:has(:focus-visible) .sidebar-logout-btn .logout-label { display: inline; }
 .btn.call-next-btn { min-height: 56px; padding: 0 28px; font-size: 1.15rem; }
+
+/* Sidebar: header and account block keep their size; only the menu scrolls (vertically). */
+.sidebar > *:not(.sidebar-menu) { flex: none; }
+.sidebar-menu { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.menu-item { overflow: clip; }

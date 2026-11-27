@@ -283,16 +283,17 @@ function showAdminLogin() { hideAll(); document.getElementById('portalWrapper').
 let currentUser = null; // { username, role, fullName }
 
 // Which sidebar nav items each role is allowed to see. Admin sees
-// everything; nav-overview and nav-display aren't listed because every
+// everything; nav-overview isn't listed because every
 // logged-in role can see those.
 const ROLE_NAV = {
-    Receptionist: ['nav-queue'],
+    // The Live monitor shortcut is for whoever sets up the waiting-room TV.
+    Receptionist: ['nav-queue', 'nav-display'],
     // Nurse/Doctor get a read-only view of the queue (the "nurse's panel").
     Nurse: ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary'],
     Doctor: ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary'],
-    Admin: ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers']
+    Admin: ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers', 'nav-display']
 };
-const ALL_GATED_NAV = ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers'];
+const ALL_GATED_NAV = ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers', 'nav-display'];
 
 function applyRoleVisibility(role) {
     const allowed = ROLE_NAV[role] || [];
@@ -545,6 +546,13 @@ document.addEventListener("DOMContentLoaded", function () {
             });
         });
     }
+});
+
+// The menu may scroll up/down, never sideways (focus could shift it left and
+// cut the labels off while the sidebar is narrow).
+document.addEventListener('DOMContentLoaded', () => {
+    const menu = document.querySelector('.sidebar-menu');
+    if (menu) menu.addEventListener('scroll', () => { if (menu.scrollLeft) menu.scrollLeft = 0; });
 });
 
 function toggleSubmenu() {
