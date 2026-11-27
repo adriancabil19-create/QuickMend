@@ -2457,3 +2457,10 @@ button.menu-item:hover, button.menu-item.active { background: rgb(255 255 255 / 
 
 /* Doctor-only field shown to a nurse */
 .diagnosis-input.is-doctor-only { background: var(--sunken); color: var(--ink-2); cursor: not-allowed; }
+
+/* Open row menu floats above clipped tables (placed by site.js) */
+.q-more-menu { position: fixed; right: auto; margin-top: 0; z-index: 1000; }
+
+/* Lanes side by side only when each table has room for all its columns */
+.queue-lanes { grid-template-columns: 1fr !important; }
+@media (min-width: 1800px) { .queue-lanes { grid-template-columns: 1fr 1fr !important; } }

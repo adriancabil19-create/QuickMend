@@ -965,15 +965,17 @@ namespace QuickMend1.Controllers
                 "Only patients who are in line (waiting) can be called. Confirm and check in online patients first.", room: target);
         }
 
-        // The doctor (or nurse) in a room finished with their patient and is
+        // The doctor or nurse in a room finished with their patient and is
         // ready for the next one. The desk sees the room as ready and calls.
         [HttpPost("rooms/{room}/done")]
         [AllowAnonymous]
         public async Task<IActionResult> RoomDone(string room)
         {
             if (User.Identity?.IsAuthenticated != true) return Unauthorized();
-            if (!(User.IsInRole("Doctor") || User.IsInRole("Nurse") || User.IsInRole("Admin") || User.IsInRole("Receptionist")))
-                return StatusCode(StatusCodes.Status403Forbidden, new { error = "This account cannot update a room." });
+            // Only the doctor or nurse in the room says when it is free; the
+            // desk then calls the next patient to it.
+            if (!(User.IsInRole("Doctor") || User.IsInRole("Nurse")))
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "Only the doctor or nurse in the room can mark it as done." });
             var name = Rooms.FirstOrDefault(r => string.Equals(r, room, StringComparison.OrdinalIgnoreCase));
             if (name == null) return NotFound(new { error = "That room does not exist." });
 

@@ -1,4 +1,4 @@
-﻿// --- GLOBAL DATA STORAGE ---
+// --- GLOBAL DATA STORAGE ---
 // Patient records live in MySQL; this is only an in-memory cache of the
 // days being viewed. Older versions kept a copy in localStorage, which left
 // patient details on shared reception PCs - remove any leftover copy.
@@ -902,9 +902,7 @@ function renderRooms(rooms) {
                        <button type="button" class="btn q-btn q-btn-primary" data-focus-key="room:${escapeHtml(r.name)}"
                            onclick="callNextPatient(this, '${escapeAttr(r.name)}')">Call next to ${escapeHtml(r.name)}</button>`
                     : r.current
-                        ? `<p class="room-state">With <strong>${escapeHtml(r.current.queueNum)}</strong> ${escapeHtml(r.current.patientName)}<small>since ${escapeHtml(roomTime(r.current.servedAt))}</small></p>
-                           <button type="button" class="btn q-btn q-btn-quiet" data-focus-key="roomdone:${escapeHtml(r.name)}"
-                               onclick="markRoomDone('${escapeAttr(r.name)}', this)">Mark done</button>`
+                        ? `<p class="room-state">With <strong>${escapeHtml(r.current.queueNum)}</strong> ${escapeHtml(r.current.patientName)}<small>since ${escapeHtml(roomTime(r.current.servedAt))} · waiting for the doctor to press Done</small></p>`
                         : `<p class="room-state">Busy</p>`}
             </div>`).join(''));
     }
@@ -2693,3 +2691,36 @@ async function switchTabFromProfile(tabId) {
         else if (tabId === 'checkup') fillExamFormFromProfile();
     } catch (err) { console.error(err); }
 }
+// --- Row "More" menus ---
+// The lists sit in scrolling, clipped boxes, so an open menu is placed in
+// window coordinates (position: fixed) next to its button and closes on an
+// outside click, Esc, scrolling, or when another menu opens.
+document.addEventListener('toggle', e => {
+    const menu = e.target;
+    if (!(menu instanceof HTMLDetailsElement) || !menu.classList.contains('q-more')) return;
+    if (!menu.open) return;
+    document.querySelectorAll('details.q-more[open]').forEach(other => { if (other !== menu) other.open = false; });
+    const panel = menu.querySelector('.q-more-menu');
+    const button = menu.querySelector('summary').getBoundingClientRect();
+    panel.style.visibility = 'hidden';
+    requestAnimationFrame(() => {
+        const box = panel.getBoundingClientRect();
+        const below = button.bottom + 4 + box.height <= window.innerHeight - 8;
+        panel.style.top = `${below ? button.bottom + 4 : Math.max(8, button.top - 4 - box.height)}px`;
+        panel.style.left = `${Math.max(8, Math.min(button.right - box.width, window.innerWidth - box.width - 8))}px`;
+        panel.style.visibility = '';
+        const first = panel.querySelector('button');
+        if (first) first.focus({ preventScroll: true });
+    });
+}, true);
+function closeRowMenus(except) {
+    document.querySelectorAll('details.q-more[open]').forEach(m => { if (m !== except) m.open = false; });
+}
+document.addEventListener('click', e => { closeRowMenus(e.target.closest('details.q-more')); });
+document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    const open = document.querySelector('details.q-more[open]');
+    if (open) { open.open = false; open.querySelector('summary').focus(); }
+});
+document.addEventListener('scroll', () => closeRowMenus(), true);
+window.addEventListener('resize', () => closeRowMenus());
