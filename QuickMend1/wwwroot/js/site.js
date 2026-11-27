@@ -67,6 +67,8 @@ function getTodayString() {
 
 let currentViewingDate = getTodayString();
 let appointmentOverviewStartDate = getTodayString();
+let lastQueueSnapshot = null;
+let lastCallOrderSnapshot = null;
 
 function persistData() {
     localStorage.setItem('quickmend_data_by_date', JSON.stringify(patientFormDataByDate));
@@ -769,10 +771,12 @@ async function updateQueueUI() {
     if (!walkInBody || !onlineBody) return;
     applyQueueRoleUI();
 
+    const date = currentViewingDate;
     try {
-        const res = await fetch(`${QUEUE_API}?date=${currentViewingDate}`);
+        const res = await fetch(`${QUEUE_API}?date=${encodeURIComponent(date)}`);
         if (!res.ok) throw new Error("Failed to load queue");
         const data = await res.json();
+        lastQueueSnapshot = { date, data };
         const walkIn = data.walkIn || [];
         const online = data.online || [];
         const closed = data.closed || [];
@@ -784,7 +788,7 @@ async function updateQueueUI() {
         setText('laneOnlineBooked', online.filter(p => p.status === 'CONFIRMED').length);
         setText('laneOnlineToConfirm', online.filter(p => p.status === 'PENDING').length);
         setText('laneClosedCount', closed.length);
-        if (canControlQueue()) updateCallNextPreview();
+        if (canControlQueue()) updateCallNextPreview(date);
     } catch (err) {
         console.error(err);
         walkInBody.innerHTML = `<tr><td colspan="6" class="queue-empty" style="color:#c0392b;">Could not reach the server.</td></tr>`;
@@ -843,6 +847,15 @@ async function queueAction(op, queueNum, date) {
 // agrees on a time on the requested date, then confirms with that time.
 let scheduleTarget = null; // { mode: 'confirm' | 'reschedule', queueNum, date }
 
+function scheduleCallOrderMarkup(callOrder) {
+    return callOrder.length
+        ? callOrder.map((t, index) => `
+            <li><strong>${index + 1}. ${escapeHtml(t.ticketType)} ${escapeHtml(t.queueNum)}</strong>
+                — ${escapeHtml(t.patientName)} <span class="schedule-order-reason">${escapeHtml(t.reason)}</span>
+            </li>`).join('')
+        : '<li>No patients are currently waiting to be called for this date.</li>';
+}
+
 async function findTicket(queueNum, date) {
     let p = lastSearchResults.find(t => t.queueNum === queueNum && ticketDate(t) === date);
     if (p) return p;
@@ -855,29 +868,58 @@ async function findTicket(queueNum, date) {
 async function openScheduleDialog(mode, queueNum, date) {
     const dlg = document.getElementById('scheduleDialog');
     if (!dlg) return;
-    let p, dayList = [], dayData, callOrder = [];
+    const activeTarget = { mode, queueNum, date };
+    scheduleTarget = activeTarget;
+    setText('scheduleTitle', mode === 'confirm' ? `Set appointment time – ${queueNum}` : `Change appointment time – ${queueNum}`);
+    setText('schedulePatient', 'Loading patient details…');
+    setText('scheduleDate', formatLongDate(date));
+    const schedulePhone = document.getElementById('schedulePhone');
+    schedulePhone.innerText = '';
+    schedulePhone.href = '#';
+    setText('scheduleReason', '');
+    document.getElementById('scheduleTaken').innerHTML = '<li>Loading appointment times…</li>';
+    setText('scheduleWalkInCount', '');
+    document.getElementById('scheduleCallOrder').innerHTML = '<li>Loading call order…</li>';
+    document.getElementById('scheduleTime').value = '';
+    document.getElementById('scheduleNote').value = '';
+    setText('scheduleError', '');
+    const saveButton = document.getElementById('scheduleSave');
+    saveButton.disabled = true;
+    saveButton.innerText = 'LOADING...';
+    dlg.showModal();
+
+    let p, dayList = [], dayData, callOrder = null;
     try {
-        const queryDate = encodeURIComponent(date);
-        const [queueRes, nextRes] = await Promise.all([
-            fetch(`${QUEUE_API}?date=${queryDate}`),
-            fetch(`${QUEUE_API}/next?date=${queryDate}`)
-        ]);
-        if (!queueRes.ok || !nextRes.ok)
-            throw new Error('Could not load the queue and call-order preview.');
-        [dayData, callOrder] = await Promise.all([queueRes.json(), nextRes.json()]);
+        if (lastQueueSnapshot && lastQueueSnapshot.date === date) {
+            dayData = lastQueueSnapshot.data;
+            callOrder = lastCallOrderSnapshot && lastCallOrderSnapshot.date === date
+                ? lastCallOrderSnapshot.items
+                : null;
+        } else {
+            const queryDate = encodeURIComponent(date);
+            const [queueRes, nextRes] = await Promise.all([
+                fetch(`${QUEUE_API}?date=${queryDate}`),
+                fetch(`${QUEUE_API}/next?date=${queryDate}`)
+            ]);
+            if (!queueRes.ok || !nextRes.ok)
+                throw new Error('Could not load the queue and call-order preview.');
+            [dayData, callOrder] = await Promise.all([queueRes.json(), nextRes.json()]);
+        }
         dayList = dayData.online || [];
         p = dayList.find(t => t.queueNum === queueNum) || await findTicket(queueNum, date);
     } catch (err) {
         console.error(err);
-        alert('Could not load the appointment and walk-in schedule. Please refresh and try again.');
+        if (scheduleTarget === activeTarget)
+            setText('scheduleError', 'Could not load the appointment and walk-in schedule. Please refresh and try again.');
         return;
     }
-    if (!p) { alert('Ticket not found. Refresh the queue and try again.'); return; }
+    if (scheduleTarget !== activeTarget || !dlg.open) return;
+    if (!p) {
+        setText('scheduleError', 'Ticket not found. Refresh the queue and try again.');
+        return;
+    }
 
-    scheduleTarget = { mode, queueNum, date };
-    setText('scheduleTitle', mode === 'confirm' ? `Set appointment time – ${queueNum}` : `Change appointment time – ${queueNum}`);
     setText('schedulePatient', p.patientName);
-    setText('scheduleDate', formatLongDate(date));
     const phone = p.contact || '';
     const tel = document.getElementById('schedulePhone');
     tel.innerText = phone || 'No contact number on file';
@@ -896,19 +938,33 @@ async function openScheduleDialog(mode, queueNum, date) {
     const walkInCount = waitingWalkIns.length;
     setText('scheduleWalkInCount', `${walkInCount} walk-in${walkInCount === 1 ? '' : 's'} currently waiting.`);
     const callOrderList = document.getElementById('scheduleCallOrder');
-    callOrderList.innerHTML = callOrder.length
-        ? callOrder.map((t, index) => `
-            <li><strong>${index + 1}. ${escapeHtml(t.ticketType)} ${escapeHtml(t.queueNum)}</strong>
-                — ${escapeHtml(t.patientName)} <span class="schedule-order-reason">${escapeHtml(t.reason)}</span>
-            </li>`).join('')
-        : '<li>No patients are currently waiting to be called for this date.</li>';
+    if (callOrder) {
+        callOrderList.innerHTML = scheduleCallOrderMarkup(callOrder);
+    } else {
+        callOrderList.innerHTML = '<li>Refreshing the current call order…</li>';
+        fetch(`${QUEUE_API}/next?date=${encodeURIComponent(date)}`)
+            .then(res => {
+                if (!res.ok) throw new Error('Could not refresh the call order.');
+                return res.json();
+            })
+            .then(items => {
+                lastCallOrderSnapshot = { date, items };
+                if (scheduleTarget === activeTarget && dlg.open)
+                    callOrderList.innerHTML = scheduleCallOrderMarkup(items);
+            })
+            .catch(err => {
+                console.error(err);
+                if (scheduleTarget === activeTarget && dlg.open)
+                    callOrderList.innerHTML = '<li>Could not refresh the call order.</li>';
+            });
+    }
 
     const timeInput = document.getElementById('scheduleTime');
     timeInput.value = p.scheduledTime ? String(p.scheduledTime).substring(0, 5) : '';
     document.getElementById('scheduleNote').value = '';
     setText('scheduleError', '');
-    document.getElementById('scheduleSave').innerText = mode === 'confirm' ? 'CONFIRM APPOINTMENT' : 'SAVE NEW TIME';
-    dlg.showModal();
+    saveButton.disabled = false;
+    saveButton.innerText = mode === 'confirm' ? 'CONFIRM APPOINTMENT' : 'SAVE NEW TIME';
     timeInput.focus();
 }
 
@@ -971,13 +1027,14 @@ async function saveSchedule(e) {
 // The server picks the patient (QueueApiController.CallNext) so every PC
 // follows the same rule: a late online patient's slot goes to the next
 // person waiting instead of leaving the doctor idle.
-async function updateCallNextPreview() {
+async function updateCallNextPreview(date = currentViewingDate) {
     const el = document.getElementById('callNextPreview');
     if (!el) return;
     try {
-        const res = await fetch(`${QUEUE_API}/next?date=${currentViewingDate}`);
+        const res = await fetch(`${QUEUE_API}/next?date=${encodeURIComponent(date)}`);
         if (!res.ok) throw new Error('next failed');
         const list = await res.json();
+        lastCallOrderSnapshot = { date, items: list };
         el.innerHTML = list.length
             ? list.slice(0, 3).map((p, i) => `${i === 0 ? '<strong>' : ''}${escapeHtml(p.queueNum)} ${escapeHtml(p.patientName)}${i === 0 ? '</strong>' : ''} <small style="color:#64748b;">(${escapeHtml(p.reason)})</small>`).join(' &rarr; ')
             : 'No one in line yet.';
