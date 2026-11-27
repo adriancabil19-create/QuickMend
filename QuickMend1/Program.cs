@@ -109,6 +109,15 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     await db.Database.EnsureCreatedAsync();
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `daily_counters` (
+            `service_date` DATE NOT NULL,
+            `ticket_type` VARCHAR(16) NOT NULL,
+            `last_number` INT NOT NULL DEFAULT 0,
+            PRIMARY KEY (`service_date`, `ticket_type`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
 
     var requiredColumns = new[]
     {
