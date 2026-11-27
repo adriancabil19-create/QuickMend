@@ -1,0 +1,1478 @@
+﻿@{
+    Layout = null;
+}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QuickMend Portal</title>
+    <link rel="stylesheet" href="~/css/site.css" />
+</head>
+<body class="landing-page-body">
+
+    <div class="landing-container">
+
+        <div class="card-wrapper" id="portalWrapper">
+            <div class="portal-card" id="mainCard">
+
+                <div id="welcomeState">
+                    <h1 class="brand-name">QuickMend</h1>
+                    <p class="sub-text">WEB PORTAL</p>
+                    <hr class="divider">
+                    <button type="button" class="btn primary-btn" onclick="showChoices()">ENTER</button>
+                </div>
+
+                <div id="choiceState" style="display: none;">
+                    <h2 class="prompt-text">Select Registration Type</h2>
+                    <div class="button-group">
+                        <button type="button" class="btn outline-btn choice-btn" onclick="showWalkInForm()">
+                            I’M AT THE CLINIC
+                            <span>Join today’s queue and print your ticket.</span>
+                        </button>
+                        <div class="spacer" style="margin: 10px 0; color: #888; font-size: 0.8rem;">OR</div>
+                        <button type="button" class="btn primary-btn choice-btn" onclick="showOnlineForm()">
+                            PLAN A FUTURE VISIT
+                            <span>Send your preferred date and time to the clinic. This is a request, not a confirmed appointment.</span>
+                        </button>
+                    </div>
+                    <button type="button" class="back-link" onclick="showWelcome()">← Back</button>
+                </div>
+
+                <div id="walkInFormState" style="display: none;">
+                    <h3 class="form-title">WALK-IN REGISTRATION</h3>
+                    <p class="form-hint"><span class="required-mark">*</span> Required fields</p>
+                    <div class="form-scroll-container">
+                        <form id="registrationForm">
+                            <label class="field-label" for="walkInLastName">Last Name <span class="required-mark" aria-hidden="true">*</span></label>
+                            <input type="text" id="walkInLastName" class="form-input" autocomplete="family-name" required>
+
+                            <div class="form-row">
+                                <div class="form-col">
+                                    <label class="field-label" for="walkInFirstName">First Name <span class="required-mark" aria-hidden="true">*</span></label>
+                                    <input type="text" id="walkInFirstName" class="form-input" autocomplete="given-name" required>
+                                </div>
+                                <div class="form-col">
+                                    <label class="field-label" for="walkInMiddleName">Middle Name</label>
+                                    <input type="text" id="walkInMiddleName" class="form-input" autocomplete="additional-name">
+                                </div>
+                            </div>
+
+                            <div class="form-row">
+                                <div class="form-col">
+                                    <label class="field-label" for="walkInDob">Date of Birth <span class="required-mark" aria-hidden="true">*</span></label>
+                                    <input type="date" id="walkInDob" class="form-input" autocomplete="bday" required>
+                                </div>
+                                <div class="form-col form-col-narrow">
+                                    <label class="field-label" for="walkInAge">Age</label>
+                                    <input type="text" id="walkInAge" class="form-input" placeholder="Auto" readonly tabindex="-1">
+                                </div>
+                            </div>
+
+                            <div class="form-row">
+                                <div class="form-col">
+                                    <label class="field-label" for="walkInGender">Sex <span class="required-mark" aria-hidden="true">*</span></label>
+                                    <select id="walkInGender" class="form-input" required>
+                                        <option value="">Select</option>
+                                        <option>Male</option>
+                                        <option>Female</option>
+                                    </select>
+                                </div>
+                                <div class="form-col">
+                                    <label class="field-label" for="walkInType">Type of Patient <span class="required-mark" aria-hidden="true">*</span></label>
+                                    <select id="walkInType" class="form-input" required>
+                                        <option value="Regular">Regular</option>
+                                        <option value="Senior Citizen">Senior Citizen</option>
+                                        <option value="PWD">PWD</option>
+                                        <option value="Pregnant">Pregnant</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <label class="field-label" for="walkInContact">Contact Number <span class="required-mark" aria-hidden="true">*</span></label>
+                            <input type="tel" id="walkInContact" class="form-input" placeholder="09XXXXXXXXX" inputmode="tel" autocomplete="tel" required>
+
+                            <label class="field-label" for="walkInAddress">Address <span class="required-mark" aria-hidden="true">*</span></label>
+                            <textarea id="walkInAddress" class="form-input" rows="2" placeholder="House No., Barangay, City/Province" autocomplete="street-address" required></textarea>
+
+                            <label class="field-label" for="walkInReason">Reason for Visit <span class="required-mark" aria-hidden="true">*</span></label>
+                            <textarea id="walkInReason" class="form-input" rows="3" placeholder="Symptoms, Check-up, etc." required></textarea>
+
+                            <button type="submit" class="btn primary-btn registration-submit">SUBMIT &amp; PRINT TICKET</button>
+                        </form>
+                    </div>
+                    <button type="button" class="back-link" onclick="showChoices()">← Back</button>
+                </div>
+
+                <div id="onlineFormState" style="display: none;">
+                    <h3 class="form-title">FUTURE VISIT REQUEST</h3>
+                    <p class="form-hint"><span class="required-mark">*</span> Required fields</p>
+                    <p class="appointment-notice">Choose when you would prefer to visit. The clinic must confirm availability; this request does not reserve a time slot.</p>
+                    <div class="form-scroll-container">
+                        <form id="onlineRegistrationForm">
+                            <label class="field-label" for="onlineLastName">Last Name <span class="required-mark" aria-hidden="true">*</span></label>
+                            <input type="text" id="onlineLastName" class="form-input" autocomplete="family-name" required>
+
+                            <div class="form-row">
+                                <div class="form-col">
+                                    <label class="field-label" for="onlineFirstName">First Name <span class="required-mark" aria-hidden="true">*</span></label>
+                                    <input type="text" id="onlineFirstName" class="form-input" autocomplete="given-name" required>
+                                </div>
+                                <div class="form-col">
+                                    <label class="field-label" for="onlineMiddleName">Middle Name</label>
+                                    <input type="text" id="onlineMiddleName" class="form-input" autocomplete="additional-name">
+                                </div>
+                            </div>
+
+                            <div class="form-row">
+                                <div class="form-col">
+                                    <label class="field-label" for="onlineDob">Date of Birth <span class="required-mark" aria-hidden="true">*</span></label>
+                                    <input type="date" id="onlineDob" class="form-input" autocomplete="bday" required>
+                                </div>
+                                <div class="form-col form-col-narrow">
+                                    <label class="field-label" for="onlineAge">Age</label>
+                                    <input type="text" id="onlineAge" class="form-input" placeholder="Auto" readonly tabindex="-1">
+                                </div>
+                            </div>
+
+                            <div class="form-row">
+                                <div class="form-col">
+                                    <label class="field-label" for="onlineGender">Sex <span class="required-mark" aria-hidden="true">*</span></label>
+                                    <select id="onlineGender" class="form-input" required>
+                                        <option value="">Select</option>
+                                        <option>Male</option>
+                                        <option>Female</option>
+                                    </select>
+                                </div>
+                                <div class="form-col">
+                                    <label class="field-label" for="onlineType">Type of Patient <span class="required-mark" aria-hidden="true">*</span></label>
+                                    <select id="onlineType" class="form-input" required>
+                                        <option value="Regular">Regular</option>
+                                        <option value="Senior Citizen">Senior Citizen</option>
+                                        <option value="PWD">PWD</option>
+                                        <option value="Pregnant">Pregnant</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="form-row">
+                                <div class="form-col">
+                                    <label class="field-label" for="onlineDate">Preferred Date <span class="required-mark" aria-hidden="true">*</span></label>
+                                    <input type="date" id="onlineDate" class="form-input" required>
+                                </div>
+                                <div class="form-col">
+                                    <label class="field-label" for="onlineTime">Preferred Time <span class="required-mark" aria-hidden="true">*</span></label>
+                                    <input type="time" id="onlineTime" class="form-input" required>
+                                </div>
+                            </div>
+
+                            <label class="field-label" for="onlineContact">Contact Number <span class="required-mark" aria-hidden="true">*</span></label>
+                            <input type="tel" id="onlineContact" class="form-input" placeholder="09XXXXXXXXX" inputmode="tel" autocomplete="tel" required>
+
+                            <label class="field-label" for="onlineAddress">Address <span class="required-mark" aria-hidden="true">*</span></label>
+                            <textarea id="onlineAddress" class="form-input" rows="2" placeholder="House No., Barangay, City/Province" autocomplete="street-address" required></textarea>
+
+                            <label class="field-label" for="onlineReason">Reason for Visit <span class="required-mark" aria-hidden="true">*</span></label>
+                            <textarea id="onlineReason" class="form-input" rows="3" placeholder="Symptoms, Check-up, etc." required></textarea>
+
+                            <button type="submit" class="btn primary-btn registration-submit">SEND VISIT REQUEST</button>
+                        </form>
+                    </div>
+                    <button type="button" class="back-link" onclick="showChoices()">← Back</button>
+                </div>
+
+                <div id="queueModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 9999; justify-content: center; align-items: center; text-align: center;">
+                    <div style="background: white; padding: 40px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); max-width: 320px; width: 85%;">
+                        <h2 style="margin: 0; color: #555; text-transform: uppercase; font-size: 1rem; letter-spacing: 1px; font-family: sans-serif;">Visit Request Received</h2>
+                        <div id="displayQueueNumber" style="font-size: 5rem; font-weight: 800; color: #2c3e50; margin: 15px 0; line-height: 1; font-family: sans-serif;">ON-01</div>
+                        <p id="displayAppointment" style="margin: 0 0 15px; color: #2c3e50; font-size: 0.95rem; font-weight: 600; font-family: sans-serif;"></p>
+                        <p style="color: #8a4b08; font-size: 0.85rem; font-weight: 600; margin-bottom: 20px; font-family: sans-serif;">This is a request, not a confirmed appointment. Please contact the clinic to confirm your visit.</p>
+                        <button type="button" onclick="printAppointmentRequest()" style="background: #1e4d92; color: white; border: none; padding: 12px 30px; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; margin-bottom: 8px;">PRINT REQUEST</button>
+                        <button type="button" onclick="closeQueueModal()" style="background: #eef2f7; color: #243b53; border: none; padding: 12px 30px; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%;">DONE</button>
+                    </div>
+                </div>
+
+                <div id="adminLoginState" style="display: none;">
+                    <h3 class="form-title">STAFF LOGIN</h3>
+                    <form id="adminLoginForm">
+                        <label class="field-label">Username</label>
+                        <input type="text" id="adminUser" class="form-input" required>
+                        <label class="field-label">Password</label>
+                        <input type="password" id="adminPass" class="form-input" required>
+                        <button type="submit" class="btn primary-btn" style="margin-top:20px;">LOGIN</button>
+                    </form>
+                    <button type="button" class="back-link" onclick="showWelcome()">← Back</button>
+                </div>
+            </div>
+
+            <div class="admin-access">
+                <span>Staff member? </span>
+                <a href="javascript:void(0)" onclick="showAdminLogin()">Admin Login</a>
+            </div>
+        </div>
+
+        <div id="dashboardState" style="display: none; width: 100%; height: 100vh;">
+            <div class="sidebar">
+                <div class="sidebar-header">
+                    <h2 class="sidebar-brand">QuickMend</h2>
+                    <p class="sidebar-tagline">STAFF PORTAL</p>
+                </div>
+
+                <div class="sidebar-user">
+                    <div class="user-avatar">QM</div>
+                    <div class="user-info">
+                        <p class="user-role" id="sidebarUserRole">Administrator</p>
+                        <p class="user-name" id="sidebarUserName">Staff Member</p>
+                    </div>
+                </div>
+                <div class="sidebar-logout-wrap">
+                    <button type="button" class="sidebar-logout-btn" onclick="logout()" title="Log out">
+                        <span class="sidebar-logout-icon">&#128682;</span>
+                        <span class="logout-label">LOGOUT</span>
+                    </button>
+                </div>
+
+                <nav class="sidebar-menu">
+                    <a href="javascript:void(0)" class="menu-item active" id="nav-overview" onclick="switchTab('overview')">
+                        <span class="menu-icon">📊</span>
+                        <span class="menu-text">Dashboard</span>
+                    </a>
+
+                    <div class="menu-group">
+                        <a href="javascript:void(0)" class="menu-item" id="nav-forms" onclick="toggleSubmenu()">
+                            <span class="menu-icon">📋</span>
+                            <span class="menu-text">Patient Form ▾</span>
+                        </a>
+                        <div id="submenu-patient" style="display: none; padding-left: 20px; background: rgba(0,0,0,0.05);">
+                            <a href="javascript:void(0)" class="menu-item" id="nav-case" onclick="switchTab('forms')" style="font-size: 0.85rem;">• Case Investigation</a>
+                            <a href="javascript:void(0)" class="menu-item" id="nav-pedia" onclick="switchTab('pedia')" style="font-size: 0.85rem;">• Pedia Clinic Record</a>
+                            <a href="javascript:void(0)" class="menu-item" id="nav-childhealth" onclick="switchTab('childhealth')" style="font-size: 0.85rem;">• Child Health Record</a>
+                            <a href="javascript:void(0)" class="menu-item" id="nav-checkup" onclick="switchTab('checkup')" style="font-size: 0.85rem;">• Medical Examination</a>
+                        </div>
+                    </div>
+
+                    <a href="javascript:void(0)" class="menu-item" id="nav-records" onclick="switchTab('records')">
+                        <span class="menu-icon">📁</span>
+                        <span class="menu-text">Patient Records</span>
+                    </a>
+
+                    <a href="javascript:void(0)" class="menu-item" id="nav-queue" onclick="switchTab('queue')">
+                        <span class="menu-icon">🚶</span>
+                        <span class="menu-text">Queue List</span>
+                    </a>
+
+                    <a href="javascript:void(0)" class="menu-item" id="nav-summary" onclick="switchTab('summary')">
+                        <span class="menu-icon">📋</span>
+                        <span class="menu-text">Summary Table</span>
+                    </a>
+
+                    <a href="javascript:void(0)" class="menu-item" id="nav-display" onclick="switchTab('displaySection')">
+                        <span class="menu-icon">🖥️</span>
+                        <span class="menu-text">Display</span>
+                    </a>
+
+                    <a href="javascript:void(0)" class="menu-item" id="nav-manageusers" onclick="switchTab('manageusers')">
+                        <span class="menu-icon">👤</span>
+                        <span class="menu-text">Manage Users</span>
+                    </a>
+
+                </nav>
+
+            </div>
+
+            <div class="dashboard-main">
+                <header class="dashboard-header">
+                    <h1 class="header-title" id="dashHeaderTitle">Staff Dashboard Overview</h1>
+                    <div class="header-status">
+                        <span class="online-dot"></span> System Live
+                    </div>
+                </header>
+
+                <div class="dashboard-viewport">
+                    <div id="tab-overview">
+                        <div class="stats-row">
+                            <div class="stat-card">
+                                <span class="stat-label">TODAY'S PATIENTS</span>
+                                <h2 class="stat-val" id="count-total">0</h2>
+                            </div>
+                            <div class="stat-card">
+                                <span class="stat-label">PENDING QUEUE</span>
+                                <h2 class="stat-val" id="count-pending">0</h2>
+                            </div>
+                            <div class="stat-card">
+                                <span class="stat-label">AVG. WAIT TIME</span>
+                                <h2 class="stat-val">--</h2>
+                            </div>
+                        </div>
+
+                        <div class="main-workspace-card" style="margin-top: 20px;">
+                            <div class="workspace-empty">
+                                <h2 style="color: #1e4d92;">QuickMend Dashboard</h2>
+                                <p>Welcome To QuickMend Dashboard.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="tab-queue" style="display: none; padding: 20px;">
+                        <div style="background: #fff; padding: 15px; border-radius: 4px; margin-bottom: 20px; border: 1px solid #e3f2fd; display: flex; align-items: center; gap: 15px;">
+                            <span style="font-weight: bold; color: #1e4d92; font-size: 0.9rem;">View Queue For:</span>
+                            <input type="date" id="queueDateFilter" onchange="changeDashboardDate(this.value)" style="padding: 6px 12px; border: 1px solid #1e4d92; border-radius: 4px; color: #333; outline: none;">
+                        </div>
+
+                        <div class="records-card" style="margin-bottom: 30px;">
+                            <div class="records-header" style="background-color: #1e4d92; padding: 10px 15px; border-radius: 4px 4px 0 0;">
+                                <h3 style="color: #ffffff; margin: 0; font-size: 1rem;">Walk-in</h3>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead>
+                                        <tr>
+                                            <th>QUEUE NO.</th>
+                                            <th>PATIENT NAME</th>
+                                            <th>TYPE OF PATIENT</th>
+                                            <th>TYPE</th>
+                                            <th>TIME REGISTERED</th>
+                                            <th>STATUS</th>
+                                            <th>ACTION</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="walkInTableBody">
+                                        <tr>
+                                            <td colspan="7" style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">No walk-in patients.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="records-card">
+                            <div class="records-header" style="background-color: #1e4d92; padding: 10px 15px; border-radius: 4px 4px 0 0;">
+                                <h3 style="color: #ffffff; margin: 0; font-size: 1rem;">Online</h3>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead>
+                                        <tr>
+                                            <th>QUEUE NO.</th>
+                                            <th>PATIENT NAME</th>
+                                            <th>TYPE OF PATIENT</th>
+                                            <th>TYPE</th>
+                                            <th>PREFERRED TIME</th>
+                                            <th>STATUS</th>
+                                            <th>ACTION</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="onlineTableBody">
+                                        <tr>
+                                            <td colspan="7" style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">No online patients.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="tab-records" style="display: none; padding: 20px;">
+                        <div class="records-card">
+                            <div class="records-header">
+                                <h3>Patient Records Table</h3>
+                                <span class="add-btn-icon" title="Add New Case">+</span>
+                            </div>
+
+                            <div class="records-date-bar">
+                                <label for="recordsDateFilter">Records for:</label>
+                                <button type="button" class="date-nav-btn" onclick="shiftViewingDate(-1)" title="Previous day">&#9664;</button>
+                                <input type="date" id="recordsDateFilter" onchange="changeDashboardDate(this.value)">
+                                <button type="button" class="date-nav-btn" onclick="shiftViewingDate(1)" title="Next day">&#9654;</button>
+                                <button type="button" class="date-today-btn" onclick="changeDashboardDate(getTodayString())">Today</button>
+                                <span id="recordsDateSummary" class="records-date-summary"></span>
+                            </div>
+
+                            <div class="table-controls">
+                                <div>
+                                    Show
+                                    <select id="entryLimit">
+                                        <option>10</option>
+                                        <option>25</option>
+                                    </select>
+                                    entries
+                                </div>
+                                <div>
+                                    Search: <input type="text" id="recordSearch" placeholder="Type name or case...">
+                                </div>
+                            </div>
+
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Case No.</th>
+                                            <th>Queue No.</th>
+                                            <th>Last Name</th>
+                                            <th>First Name</th>
+                                            <th>Middle Name</th>
+                                            <th>Gender</th>
+                                            <th>Age</th>
+                                            <th>Contact No.</th>
+                                            <th>Form</th>
+                                            <th>Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="patientRecordsBody">
+                                        <tr>
+                                            <td colspan="10" style="text-align: center; padding: 40px; color: #94a3b8; font-style: italic;">
+                                                No data available in table
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="tab-summary" style="display: none; padding: 20px;">
+                        <div class="records-card">
+                            <div class="records-header" style="background-color: #1e4d92; padding: 10px 15px; border-radius: 4px 4px 0 0;">
+                                <h3 style="color: #ffffff; margin: 0; font-size: 1rem;">Patient Forms Summary</h3>
+                            </div>
+
+                            <div class="table-controls" style="padding: 15px; display: flex; justify-content: space-between; align-items: center; background: #fff; border-bottom: 1px solid #eee;">
+                                <div>
+                                    Show
+                                    <select id="summaryEntryLimit" class="form-input" style="width: auto; display: inline-block; padding: 5px;">
+                                        <option>10</option>
+                                        <option>25</option>
+                                        <option>50</option>
+                                    </select> entries
+                                </div>
+
+                                <div style="display: flex; align-items: center; gap: 10px; font-size: 0.9rem;">
+                                    <span style="font-weight: bold; color: #444;">View Records For:</span>
+                                    <input type="date" id="dashboardDateFilter" onchange="changeDashboardDate(this.value)" style="padding: 5px 10px; border: 1px solid #ccc; border-radius: 4px;">
+                                </div>
+
+                                <div>
+                                    Search: <input type="text" id="summarySearch" class="form-input" placeholder="Search by name or case..." style="width: 250px; display: inline-block;">
+                                </div>
+                            </div>
+
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead>
+                                        <tr>
+                                            <th>CASE NO.</th>
+                                            <th>PATIENT NAME</th>
+                                            <th>AGE/SEX</th>
+                                            <th>CONTACT</th>
+                                            <th>FORM TYPE</th>
+                                            <th>DATE SUBMITTED</th>
+                                            <th>STATUS</th>
+                                            <th>ACTION</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="summaryTableBody">
+                                        <tr>
+                                            <td colspan="8" style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">
+                                                No submitted forms found for this date.
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- NEW: Manage Users (Admin only, hidden by JS for other roles) -->
+                    <div id="tab-manageusers" style="display: none; padding: 20px;">
+                        <div class="records-card">
+                            <div class="records-header" style="background-color: #1e4d92; padding: 10px 15px; border-radius: 4px 4px 0 0;">
+                                <h3 style="color: #ffffff; margin: 0; font-size: 1rem;">Manage Staff Accounts</h3>
+                            </div>
+
+                            <div style="padding: 15px; background: #fff; border-bottom: 1px solid #eee;">
+                                <form id="createUserForm" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
+                                    <div>
+                                        <label class="field-label">Username</label>
+                                        <input type="text" id="newUserUsername" class="form-input" required>
+                                    </div>
+                                    <div>
+                                        <label class="field-label">Full Name</label>
+                                        <input type="text" id="newUserFullName" class="form-input">
+                                    </div>
+                                    <div>
+                                        <label class="field-label">Password</label>
+                                        <input type="password" id="newUserPassword" class="form-input" required>
+                                    </div>
+                                    <div>
+                                        <label class="field-label">Role</label>
+                                        <select id="newUserRole" class="form-input">
+                                            <option value="Receptionist">Receptionist</option>
+                                            <option value="Nurse">Nurse</option>
+                                            <option value="Doctor">Doctor</option>
+                                            <option value="Admin">Admin</option>
+                                        </select>
+                                    </div>
+                                    <button type="submit" class="btn primary-btn user-add-btn">Add Account</button>
+                                </form>
+                            </div>
+
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead>
+                                        <tr>
+                                            <th>USERNAME</th>
+                                            <th>FULL NAME</th>
+                                            <th>ROLE</th>
+                                            <th>STATUS</th>
+                                            <th>ACTION</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="usersTableBody">
+                                        <tr><td colspan="5" style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">Loading...</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <! -- Display -->
+
+                    <div id="displaySection" class="dashboard-content-area" style="display: none; padding: 20px;">
+
+                        <div class="queue-grid" style="display: grid; grid-template-columns: 3fr 1fr; gap: 20px; margin-top: 20px; min-height: 80vh;">
+
+                            <div class="q-card" style="display: flex; flex-direction: column; justify-content: center; text-align: center; border-top: 5px solid #1e4d92; background: #fff; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05);">
+
+
+                                <div id="monitorServingNumber" style="font-size: 10rem; font-weight: 800; color: #1e4d92; line-height: 1; padding: 20px 0;">--</div>
+
+                            </div>
+
+                            <div class="q-card" style="border-top: 5px solid #1e4d92; background: #fff; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05);">
+                                <div class="q-card-title" style="font-weight: bold; color: #1e4d92; margin-bottom: 15px; font-size: 1.2rem;">UPCOMING</div>
+                                <table style="width: 100%; border-collapse: collapse;">
+                                    <thead>
+                                        <tr style="border-bottom: 2px solid #f0f2f5; color: #888; font-size: 0.9rem;">
+                                            <th style="text-align: left; padding: 12px;">TICKET NO.</th>
+                                            <th style="text-align: right; padding: 12px;">STATUS</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="monitorUpcomingBody">
+                                        <tr style="border-bottom: 1px solid #fafafa;">
+                                            <td style="padding: 15px; font-weight: 600; font-size: 1.1rem; color: #333;">--</td>
+                                            <td style="text-align: right; padding: 15px;"><span class="status-waiting">Waiting</span></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+
+                                <button onclick="switchTab('overview')" style="position: fixed; bottom: 20px; right: 20px; opacity: 0.5; background: #1e4d92; color: white; border: none; padding: 10px; border-radius: 5px; cursor: pointer;">
+                                    Exit Full Screen
+                                </button>
+                            </div>
+                        </div>
+
+                    </div>
+
+
+                    <div id="tab-single-record" style="display: none; padding: 30px;">
+
+                        <div class="records-header-row">
+                            <div style="display: flex; align-items: center; gap: 15px;">
+
+                                <h2 class="header-title">Patient Records Profile</h2>
+                            </div>
+
+                        </div>
+
+                        <div class="profile-meta-row stat-card">
+                            <div class="stat-group">
+                                <span class="stat-label">PATIENT NAME</span>
+                                <div style="display: flex; gap: 15px;">
+                                    <h2 class="stat-val profile-title-text" id="viewLName"></h2>
+                                    <h2 class="stat-val profile-title-text" id="viewFName"></h2>
+                                    <h2 class="stat-val profile-title-text" id="viewMName"></h2>
+                                </div>
+                            </div>
+                            <div class="stat-group text-right">
+                                <span class="stat-label">HOSPITAL CASE NO. (type to edit)</span>
+                                <input type="text" class="stat-val id-input profile-id-text profile-case-input" id="viewCaseNum" placeholder="Enter case no." maxlength="50" autocomplete="off">
+                                <div style="font-size: 0.8rem; color: #64748b; margin-top: 4px;">Queue No.: <strong id="viewQueueNum">--</strong></div>
+                            </div>
+                        </div>
+
+                        <div class="profile-layout-grid">
+                            <div class="medical-form-card grid-col">
+                                <div class="form-header-area profile-border">
+                                    <h2>DETAILS</h2>
+                                </div>
+
+                                <div class="input-grp profile-align-input">
+                                    <label>Address</label>
+                                    <textarea id="viewAddress" rows="2" class="form-underline-input" placeholder="No address provided"></textarea>
+                                </div>
+
+                                <div class="input-grp profile-align-input">
+                                    <label>Age</label>
+                                    <input type="text" id="viewAge" class="form-underline-input" style="width: 70px;" placeholder="0">
+                                </div>
+
+                                <div class="input-grp profile-align-input">
+                                    <label>Birthday</label>
+                                    <input type="date" id="viewBday" class="form-underline-input">
+                                </div>
+
+                                <div class="input-grp profile-align-input">
+                                    <label>Sex</label>
+                                    <select id="viewGender" class="form-underline-input">
+                                        <option value="" disabled selected>Select Sex</option>
+                                        <option value="Male">Male</option>
+                                        <option value="Female">Female</option>
+                                    </select>
+                                </div>
+
+                                <div class="input-grp profile-align-input">
+                                    <label>Contact Number</label>
+                                    <input type="tel" id="viewContact" class="form-underline-input" placeholder="09xxxxxxxxx">
+                                </div>
+                            </div>
+
+                            <div class="medical-form-card grid-col">
+                                <div class="form-header-area profile-border">
+                                    <h2>PATIENT FORMS</h2>
+                                </div>
+                                <div class="forms-link-list">
+                                    <div class="forms-link-list">
+                                        <a href="javascript:void(0)" class="profile-form-link" onclick="switchTabFromProfile('forms')">
+                                            • Case Investigation Form <span id="caseFormStatus"></span>
+                                        </a>
+
+                                        <a href="javascript:void(0)" class="profile-form-link" onclick="switchTabFromProfile('checkup')">
+                                            • Medical Examination Form <span id="medicalFormStatus"></span>
+                                        </a>
+
+                                        <a href="javascript:void(0)" class="profile-form-link" onclick="switchTabFromProfile('pedia')">
+                                            • Pedia Clinic Record <span id="pediaFormStatus"></span>
+                                        </a>
+
+                                        <a href="javascript:void(0)" class="profile-form-link" onclick="switchTabFromProfile('childhealth')">
+                                            • Child Health Record <span id="childFormStatus"></span>
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="medical-form-card grid-col" style="grid-column: 1 / -1;">
+                                <div class="form-header-area profile-border">
+                                    <h2>VITAL SIGNS</h2>
+                                </div>
+                                <div class="vitals-grid">
+                                    <div class="vital-item">
+                                        <label for="viewBP">Blood Pressure</label>
+                                        <input type="text" id="viewBP" class="form-underline-input" placeholder="120/80" maxlength="20" autocomplete="off">
+                                    </div>
+                                    <div class="vital-item">
+                                        <label for="viewTemp">Temp (&deg;C)</label>
+                                        <input type="text" id="viewTemp" class="form-underline-input" placeholder="36.5" inputmode="decimal" maxlength="20" autocomplete="off">
+                                    </div>
+                                    <div class="vital-item">
+                                        <label for="viewHeartRate">Heart Rate</label>
+                                        <input type="text" id="viewHeartRate" class="form-underline-input" placeholder="bpm" inputmode="numeric" maxlength="20" autocomplete="off">
+                                    </div>
+                                    <div class="vital-item">
+                                        <label for="viewWeight">Weight (kg)</label>
+                                        <input type="text" id="viewWeight" class="form-underline-input" placeholder="kg" inputmode="decimal" maxlength="20" autocomplete="off">
+                                    </div>
+                                    <div class="vital-item">
+                                        <label for="viewHeight">Height (cm)</label>
+                                        <input type="text" id="viewHeight" class="form-underline-input" placeholder="cm" inputmode="decimal" maxlength="20" autocomplete="off">
+                                    </div>
+                                </div>
+
+                                <div class="form-header-area profile-border" style="margin-top: 30px;">
+                                    <h2>MEDICAL ASSESSMENT</h2>
+                                </div>
+                                <div class="assessment-block">
+                                    <label for="viewComplaint">Chief Complaint / Findings</label>
+                                    <textarea id="viewComplaint" rows="3" class="diagnosis-input" placeholder="Reason for visit..." maxlength="4000"></textarea>
+                                    <label for="viewDiagnosis" style="margin-top: 18px;">Diagnosis / Recommendations</label>
+                                    <textarea id="viewDiagnosis" rows="4" class="diagnosis-input" placeholder="Doctor's notes..." maxlength="4000"></textarea>
+                                </div>
+
+                                <div class="profile-save-row">
+                                    <span id="profileSaveStatus"></span>
+                                    <button type="button" class="btn primary-btn" onclick="saveProfile()">SAVE PROFILE</button>
+                                </div>
+                            </div>
+
+                            <button type="button" class="btn outline-btn back-btn" onclick="backToRecords()">
+                                <i class="fas fa-arrow-left"></i> BACK
+                            </button>
+                        </div>
+                    </div>
+
+                </div>
+
+
+                <div id="tab-forms" style="display:none;">
+                    <div class="investigation-container">
+                        <div class="medical-form-card">
+                            <div class="form-header-area">
+                                <h2>CASE INVESTIGATION FORM</h2>
+                                <p>Patient Injury & Disease Reporting (Internal Entry)</p>
+                            </div>
+
+                            <form class="case-form">
+                                <div class="form-section">
+                                    <h4 class="section-label">DISEASE REPORTING UNIT (DRU)</h4>
+                                    <div class="grid-3">
+                                        <div class="input-grp"><label>Reporting Facility</label><input type="text"></div>
+                                        <div class="input-grp"><label>Address of Reporting Facility</label><input type="text"></div>
+                                        <div class="input-grp"><label>DRU Type</label><input type="text"></div>
+                                        <div class="input-grp">
+                                            <label>Patient Type</label>
+                                            <div class="radio-grp">
+                                                <label><input type="radio" name="pt"> ER</label>
+                                                <label><input type="radio" name="pt"> OPD</label>
+                                                <label><input type="radio" name="pt"> In-Patient</label>
+                                                <label><input type="radio" name="pt"> BHS</label>
+                                                <label><input type="radio" name="pt"> RHU</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h4 class="section-label">PATIENT GENERAL DATA</h4>
+                                    <div class="grid-4">
+                                        <div class="input-grp"><label>Last Name</label><input type="text" id="case-lname"></div>
+                                        <div class="input-grp"><label>First Name</label><input type="text" id="case-fname"></div>
+                                        <div class="input-grp"><label>Middle Name</label><input type="text" id="case-mname"></div>
+                                        <div class="input-grp"><label>Hospital Case #</label><input type="text" id="case-num"></div>
+                                    </div>
+                                    <div class="grid-3">
+                                        <div class="input-grp"><label>Date of Birth</label><input type="date" id="case-bday"></div>
+                                        <div class="input-grp"><label>Age</label><input type="number" id="case-age"></div>
+                                        <div class="input-grp"><label>Sex</label><select id="case-gender"><option>Male</option><option>Female</option></select></div>
+                                        <div class="input-grp"><label>Contact No.</label><input type="text" id="case-contact"></div>
+                                    </div>
+                                    <div class="grid-2">
+                                        <div class="input-grp"><label>Address</label><input type="text" id="case-address"></div>
+                                        <div class="input-grp"><label>Temporary Address</label><input type="text"></div>
+                                        <div class="input-grp"><label>PhilHealth#</label><input type="number"></div>
+                                    </div>
+                                </div>
+
+
+                                <div class="form-section">
+                                    <h4 class="section-label">PRE-ADMISSION DATA</h4>
+                                    <div class="grid-3">
+                                        <div class="input-grp"><label>Place of Injury</label><input type="text"></div>
+                                        <div class="input-grp"><label>Date of Injury</label><input type="date"></div>
+                                        <div class="input-grp"><label>Time of Injury</label><input type="time"></div>
+                                        <div class="input-grp"><label>Date of Consultation</label><input type="date"></div>
+                                        <div class="input-grp"><label>Time of Consultation</label><input type="time"></div>
+                                    </div>
+                                    <label class="field-label">Injury Intent</label>
+                                    <div class="checkbox-grid" style="grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 5px; margin-top: 5px;">
+                                        <label><input type="radio" name="intent"> Unintentional/Accidental</label>
+                                        <label><input type="radio" name="intent"> Intentional (Violence)</label>
+                                        <label><input type="radio" name="intent"> VAWC Patient</label>
+                                        <label><input type="radio" name="intent"> Intentional (Self-inflicted)</label>
+                                        <label><input type="radio" name="intent"> Undetermined</label>
+                                    </div>
+                                    <div class="grid-2" style="margin-top:10px;">
+                                        <div class="input-grp"><label>First Aid Given (Yes, What?)</label><input type="text"></div>
+                                        <div class="input-grp"><label>By Whom</label><input type="text"></div>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h4 class="section-label">NATURE OF INJURY/IES</h4>
+                                    <p style="font-size: 0.75rem; color: #666;">Multiple Injuries? <input type="checkbox"> Yes <input type="checkbox"> No</p>
+                                    <div class="injury-list">
+                                        <div class="injury-row"><label>Abrasion</label><input type="text"></div>
+                                        <div class="injury-row"><label>Avulsion</label><input type="text"></div>
+                                        <div class="injury-row"><label>Burn (Deg 1-4)</label><input type="number" min="1" max="4" style="width:60px; flex:none;"><input type="text" placeholder="Site"></div>
+                                        <div class="injury-row"><label>Concussion</label><input type="text"></div>
+                                        <div class="injury-row"><label>Contusion</label><input type="text"></div>
+                                        <div class="injury-row"><label>Fracture (Close)</label><input type="text"></div>
+                                        <div class="injury-row"><label>Fracture (Open)</label><input type="text"></div>
+                                        <div class="injury-row"><label>Open Wound</label><input type="text" placeholder="Gunshot, bite, etc."></div>
+                                        <div class="injury-row"><label>Traumatic Amputation</label><input type="text" placeholder="Gunshot, bite, etc."></div>
+                                        <div class="injury-row"><label>Others</label><input type="text" placeholder="Specify part"></div>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h4 class="section-label">EXTERNAL CAUSE/S OF INJURY</h4>
+
+                                    <div class="section-content-container">
+                                        <div class="grid-2-col">
+
+                                            <div class="column">
+                                                <div class="cause-entry">
+                                                    <label class="check-container">
+                                                        <input type="checkbox"> <span class="label-text">Bites/Stings (Specify):</span>
+                                                    </label>
+                                                    <input type="text" class="form-underline-input">
+                                                </div>
+
+                                                <div class="cause-entry flex-wrap">
+                                                    <label class="check-container">
+                                                        <input type="checkbox"> <span class="label-text">Burns:</span>
+                                                    </label>
+                                                    <div class="pill-group">
+                                                        <label><input type="radio" name="burn"> Heat</label>
+                                                        <label><input type="radio" name="burn"> Fire</label>
+                                                        <label><input type="radio" name="burn"> Elec</label>
+                                                        <label><input type="radio" name="burn"> Oil</label>
+                                                    </div>
+                                                    <input type="text" class="form-underline-input" placeholder="Others...">
+                                                </div>
+
+                                                <div class="cause-entry">
+                                                    <label class="check-container">
+                                                        <input type="checkbox"> <span class="label-text">Chemical/Substance:</span>
+                                                    </label>
+                                                    <input type="text" class="form-underline-input">
+                                                </div>
+
+                                                <div class="cause-entry">
+                                                    <label class="check-container">
+                                                        <input type="checkbox"> <span class="label-text">Contact with Sharp Objects:</span>
+                                                    </label>
+                                                    <input type="text" class="form-underline-input">
+                                                </div>
+
+                                                <div class="cause-entry flex-wrap">
+                                                    <label class="check-container">
+                                                        <input type="checkbox"> <span class="label-text">Drowning (Water Type):</span>
+                                                    </label>
+                                                    <div class="pill-group">
+                                                        <label><input type="radio" name="water"> Sea</label>
+                                                        <label><input type="radio" name="water"> River</label>
+                                                        <label><input type="radio" name="water"> Pool</label>
+                                                    </div>
+                                                    <input type="text" class="form-underline-input" placeholder="Others...">
+                                                </div>
+                                            </div>
+
+                                            <div class="column">
+                                                <div class="cause-entry">
+                                                    <label class="check-container">
+                                                        <input type="checkbox"> <span class="label-text">Gunshot (Specify Weapon):</span>
+                                                    </label>
+                                                    <input type="text" class="form-underline-input">
+                                                </div>
+
+                                                <div class="cause-entry">
+                                                    <label class="check-container">
+                                                        <input type="checkbox"> <span class="label-text">Hanging/Strangulation</span>
+                                                    </label>
+                                                </div>
+
+                                                <div class="cause-entry">
+                                                    <label class="check-container">
+                                                        <input type="checkbox"> <span class="label-text">Mauling/Assault</span>
+                                                    </label>
+                                                </div>
+
+                                                <div class="cause-entry">
+                                                    <label class="check-container">
+                                                        <input type="checkbox"> <span class="label-text">Transport/Vehicular Accident</span>
+                                                    </label>
+                                                </div>
+
+                                                <div class="cause-entry">
+                                                    <label class="check-container">
+                                                        <input type="checkbox"> <span class="label-text">Exposure to Forces of Nature</span>
+                                                    </label>
+                                                </div>
+
+                                                <div class="cause-entry">
+                                                    <label class="check-container">
+                                                        <input type="checkbox"> <span class="label-text">Fall</span>
+                                                    </label>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="bottom-group">
+                                            <div class="cause-entry">
+                                                <label class="check-container">
+                                                    <input type="checkbox"> <span class="label-text">Sexual Assault/Abuse/Rape (Alleged)</span>
+                                                </label>
+                                            </div>
+                                            <div class="cause-entry">
+                                                <label class="check-container">
+                                                    <input type="checkbox"> <span class="label-text">Others (Specify):</span>
+                                                </label>
+                                                <input type="text" class="form-underline-input">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h4 class="section-label">OTHER VEHICLE/OBJECT INVOLVED (Collision Only)</h4>
+                                    <div class="checkbox-grid">
+                                        <label><input type="checkbox"> None</label>
+                                        <label><input type="checkbox"> Bicycle</label>
+                                        <label><input type="checkbox"> Car</label>
+                                        <label><input type="checkbox"> Bus</label>
+                                        <label><input type="checkbox"> Truck</label>
+                                        <label><input type="checkbox"> Van</label>
+                                        <label><input type="checkbox"> Jeepney</label>
+                                        <label><input type="checkbox"> Motorcycle</label>
+                                        <label><input type="checkbox"> Tricycle</label>
+                                        <label><input type="checkbox"> Unknown</label>
+                                        <label style="display: flex; align-items: center; gap: 8px; grid-column: span 2;">
+                                            <span>Other</span>
+                                            <input type="text" class="form-input" style="margin: 0; flex: 1; height: 25px; text-align: left;">
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h4 class="section-label">ACTIVITY & RISK FACTORS</h4>
+                                    <div class="grid-2">
+                                        <div class="input-grp"><label>Activity at time of incident</label><select><option>Work</option><option>Sports</option><option>Leisure</option><option>Unknown</option></select></div>
+                                        <div class="injury-row"><label>Other, Specify</label><input type="text"></div>
+                                        <div class="input-grp">
+                                            <label>Risk Factors</label>
+                                            <div class="checkbox-grid" style="grid-template-columns: 1fr;">
+                                                <label><input type="checkbox"> Alcohol</label>
+                                                <label><input type="checkbox"> Mobile Phone</label>
+                                                <label><input type="checkbox"> Smoking</label>
+                                                <div class="injury-row"><label>Other, Specify</label><input type="text"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h4 class="section-label">SAFETY (Check all that apply)</h4>
+                                    <div class="checkbox-grid">
+                                        <label><input type="checkbox"> None</label>
+                                        <label><input type="checkbox"> Child Seat</label>
+                                        <label><input type="checkbox"> Airbag</label>
+                                        <label><input type="checkbox"> Life Vest/ Life Jacket/ Flotation Device</label>
+                                        <label><input type="checkbox"> Helment</label>
+                                        <label><input type="checkbox"> Seatbelt</label>
+                                        <label><input type="checkbox"> Unknown</label>
+                                        <label style="display: flex; align-items: center; gap: 8px; grid-column: span 2;">
+                                            <span>Other</span>
+                                            <input type="text" class="form-input" style="margin: 0; flex: 1; height: 25px; text-align: left;">
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h4 class="section-label">HOSPITAL/FACILITY DATA (A. ER/OPD/BHS)</h4>
+                                    <div class="form-row-split">
+                                        <div class="binary-question">
+                                            <span class="question-text">Transferred from another hospital/facility</span>
+                                            <div class="radio-grp">
+                                                <label><input type="radio" name="transferred"> Yes</label>
+                                                <label><input type="radio" name="transferred"> No</label>
+                                            </div>
+                                        </div>
+                                        <div class="binary-question">
+                                            <span class="question-text">Referred for Laboratory and/or other medical procedure</span>
+                                            <div class="radio-grp">
+                                                <label><input type="radio" name="referred"> Yes</label>
+                                                <label><input type="radio" name="referred"> No</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="input-grp" style="margin-top:10px;"><label>Originating Facility</label><input type="text"></div>
+                                    <label class="field-label">Status upon reaching the Facility</label>
+                                    <div class="checkbox-grid">
+                                        <label><input type="radio" name="status"> Dead on Arrival</label>
+                                        <label><input type="radio" name="status"> Alive</label>
+                                        <label><input type="radio" name="status"> If Alive</label>
+                                        <label><input type="radio" name="status"> Conscious</label>
+                                        <label><input type="radio" name="status"> Unconscious</label>
+                                    </div>
+                                    <label class="field-label">Mode of Transport to the Hospital/Facility</label>
+                                    <div class="checkbox-grid">
+                                        <label><input type="radio" name="transport"> Ambulance</label>
+                                        <label><input type="radio" name="transport"> Police Vehicle</label>
+                                        <label><input type="radio" name="transport"> Private Vehicle</label>
+                                        <label style="display: flex; align-items: center; gap: 8px; grid-column: span 2;">
+                                            <span>Other</span>
+                                            <input type="text" class="form-input" style="margin: 0; flex: 1; height: 25px; text-align: left;">
+                                        </label>
+                                    </div>
+                                    <div class="grid-2" style="margin-top:10px;">
+                                        <div class="input-grp"><label>Initial Impression</label><input type="text"></div>
+                                    </div>
+                                    <label class="field-label">Disposition</label>
+                                    <div class="checkbox-grid">
+                                        <label><input type="radio" name="disposition"> Admitted</label>
+                                        <label><input type="radio" name="disposition"> Treated And Sent Home	</label>
+                                        <label><input type="radio" name="disposition"> Transferred to another facility/hospital, specify</label>
+                                        <label><input type="radio" name="disposition">  HAMA</label>
+                                        <label><input type="radio" name="disposition">  Absconded</label>
+                                        <label><input type="radio" name="disposition">  Refused Admission</label>
+                                        <label><input type="radio" name="disposition">  Died</label>
+                                    </div>
+                                    <label class="field-label">Outcome</label>
+                                    <div class="checkbox-grid">
+                                        <label><input type="radio" name="outcome"> Improved</label>
+                                        <label><input type="radio" name="outcome"> Unimproved</label>
+                                        <label><input type="radio" name="outcome"> Died</label>
+                                    </div>
+                                    <div class="grid-2" style="margin-top:10px;">
+                                        <div class="input-grp"><label>ICD-10 (Nature)</label><input type="text"></div>
+                                        <div class="input-grp"><label>ICD-10 (Cause)</label><input type="text"></div>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h4 class="section-label">B. IN-PATIENT (Admitted Only)</h4>
+                                    <div class="input-grp"><label>Complete Final Diagnosis</label><textarea rows="2"></textarea></div>
+                                    <div class="grid-2" style="margin-top:10px;">
+                                        <div class="input-grp"><label>ICD-10 (Nature)</label><input type="text"></div>
+                                        <div class="input-grp"><label>ICD-10 (Cause)</label><input type="text"></div>
+                                    </div>
+                                    <label class="field-label">Disposition</label>
+                                    <div class="checkbox-grid">
+                                        <label><input type="radio" name="dispo"> Admitted</label>
+                                        <label><input type="radio" name="dispo"> Treated And Sent Home	</label>
+                                        <label><input type="radio" name="dispo"> Transferred to another facility/hospital, specify</label>
+                                        <label><input type="radio" name="dispo">  HAMA</label>
+                                        <label><input type="radio" name="dispo">  Absconded</label>
+                                        <label><input type="radio" name="dispo">  Refused Admission</label>
+                                        <label><input type="radio" name="dispo">  Died</label>
+                                    </div>
+                                    <label class="field-label">Outcome</label>
+                                    <div class="checkbox-grid">
+                                        <label><input type="radio" name="out"> Improved</label>
+                                        <label><input type="radio" name="out"> Unimproved</label>
+                                        <label><input type="radio" name="out"> Died</label>
+                                    </div>
+
+                                </div>
+
+                                <div class="form-actions" style="display: flex; gap: 10px; margin-top: 20px;">
+                                    <button type="submit" class="btn primary-btn" style="width: 220px;">SAVE FORM</button>
+                                    <button type="button" class="btn secondary-btn" style="width: 220px; background:#6c757d; color:white;" onclick="backToProfile()">BACK TO PROFILE</button>
+
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+
+                <div id="tab-pedia" style="display:none;">
+                    <div class="investigation-container">
+                        <div class="medical-form-card">
+                            <div class="form-header-area">
+                                <h2>BUAYA HEALTH CENTER</h2>
+                                <p>PEDIA CLINIC RECORD (18 years old and below)</p>
+                                <div style="font-size: 0.8rem; color: #666; margin-top: 5px;">Gen. Aviation Road, Buaya, Lapu-Lapu City</div>
+                            </div>
+
+                            <form class="pedia-form">
+                                <div class="form-section">
+                                    <h4 class="section-label">General Information</h4>
+                                    <div class="grid-3">
+                                        <div class="input-grp"><label>Last Name</label><input type="text" id="pedia-lname"></div>
+                                        <div class="input-grp"><label>First Name</label><input type="text" id="pedia-fname"></div>
+                                        <div class="input-grp"><label>Middle Name</label><input type="text" id="pedia-mname"></div>
+                                        <div class="input-grp"><label>Age</label><input type="number" id="pedia-age"></div>
+                                        <div class="input-grp"><label>Sex</label><select id="pedia-gender"><option>Male</option><option>Female</option></select></div>
+                                        <div class="input-grp"><label>Hospital Case #</label><input type="text" id="pedia-case-num"></div>
+                                        <div class="input-grp"><label>Contact No.</label><input type="text" id="pedia-contact"></div>
+                                    </div>
+                                    <div class="grid-2">
+                                        <div class="input-grp"><label>Sitio/Landmark</label><input type="text" class="form-input"></div>
+                                        <div class="input-grp"><label>BHWIC</label><input type="text" class="form-input"></div>
+                                    </div>
+                                    <div class="grid-2">
+                                        <div class="input-grp"><label>Mother's Name</label><input type="text" class="form-input"></div>
+                                        <div class="input-grp"><label>Contact No.</label><input type="tel" class="form-input"></div>
+                                    </div>
+                                    <div class="grid-2">
+                                        <div class="input-grp"><label>Father's Name</label><input type="text" class="form-input"></div>
+                                        <div class="input-grp"><label>Contact No.</label><input type="tel" class="form-input"></div>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h4 class="section-label">Vaccination Status</h4>
+                                    <div class="checkbox-grid">
+                                        <label><input type="checkbox"> BCG x1</label>
+                                        <label><input type="checkbox"> Penta x3</label>
+                                        <label><input type="checkbox"> PCV x3</label>
+                                        <label><input type="checkbox"> MCV x2</label>
+                                        <label><input type="checkbox"> HPV x2</label>
+                                        <label><input type="checkbox"> Hep B x1</label>
+                                        <label><input type="checkbox"> OPV x3</label>
+                                        <label><input type="checkbox"> IPV x2</label>
+                                        <label><input type="checkbox"> SIA</label>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h4 class="section-label">Consultation Record</h4>
+                                    <div class="grid-2-col">
+                                        <div class="column">
+                                            <div class="input-grp"><label>Consult #</label><input type="text" class="form-underline-input"></div>
+                                            <div class="grid-3">
+                                                <div class="input-grp"><label>Date</label><input type="date"></div>
+                                                <div class="input-grp"><label>Age</label><input type="text"></div>
+                                                <div class="input-grp"><label>Wt (kg)</label><input type="text"></div>
+                                            </div>
+                                            <div class="grid-4" style="margin-top:10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;">
+                                                <div class="input-grp"><label>HR (bpm)</label><input type="text"></div>
+                                                <div class="input-grp"><label>RR (cpm)</label><input type="text"></div>
+                                                <div class="input-grp"><label>T (°C)</label><input type="text"></div>
+                                                <div class="input-grp"><label>O2Sat (%)</label><input type="text"></div>
+                                            </div>
+                                            <div class="input-grp" style="margin-top:15px;"><label>Chief Complaint</label><textarea rows="4"></textarea></div>
+                                        </div>
+                                        <div class="column" style="border-left: 1px solid #eee; padding-left: 20px; display: flex; align-items: center; justify-content: center;">
+                                            <p style="color: #999; font-style: italic; font-size: 0.8rem;">Secondary Consultation Area</p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="form-actions" style="display: flex; gap: 10px; margin-top: 20px;">
+                                    <button type="submit" class="btn primary-btn" style="width: 220px;">SAVE FORM</button>
+                                    <button type="button" class="btn secondary-btn" style="width: 220px; background:#6c757d; color:white;" onclick="backToProfile()">BACK TO PROFILE</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="tab-childhealth" style="display:none;">
+                    <div class="investigation-container">
+                        <div class="medical-form-card" style="position: relative;">
+
+                            <div style="position: absolute; top: 25px; right: 30px; text-align: right;">
+                                <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 5px;">
+                                    <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Family No.:</label>
+                                    <input type="text" id="ch-family-no" name="familyNo" style="width: 100px; border: none; border-bottom: 1px solid #cbd5e1; background: transparent; text-align: center;">
+                                </div>
+                                <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px;">
+                                    <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Under Five Child No.:</label>
+                                    <input type="text" id="ch-child-no" name="underFiveNo" style="width: 100px; border: none; border-bottom: 1px solid #cbd5e1; background: transparent; text-align: center;">
+                                </div>
+                            </div>
+
+                            <div class="form-header-area">
+                                <h2 class="dark-blue-text">CHILD HEALTH RECORD</h2>
+                                <p>Maternal and Child Health Tracking</p>
+                            </div>
+
+                            <form class="case-form">
+                                <div class="form-section">
+                                    <h4 class="section-label">General Birth Data</h4>
+                                    <div class="grid-2">
+                                        <div class="input-grp"><label>Last Name</label><input type="text" id="child-lname"></div>
+                                        <div class="input-grp"><label>First Name</label><input type="text" id="child-fname"></div>
+                                        <div class="input-grp"><label>Middle Name</label><input type="text" id="child-mname"></div>
+                                        <div class="input-grp"><label>Sex</label><select id="child-gender"><option>Male</option><option>Female</option></select></div>
+                                        <div class="input-grp"><label>Hospital Case #</label><input type="text" id="child-case-num"></div>
+                                    </div>
+                                    <div class="grid-3">
+                                        <div class="input-grp"><label>Date of Birth</label><input type="date" name="ch-dob"></div>
+                                        <div class="input-grp"><label>Time of Birth</label><input type="time" name="ch-tob"></div>
+                                        <div class="input-grp"><label>Birth Order</label><input type="text" name="ch-birth-order" placeholder="e.g. 1st, 2nd"></div>
+                                    </div>
+                                    <div class="form-group" style="margin-top: 10px;">
+                                        <label>Place of Delivery</label>
+                                        <div style="display: flex; gap: 20px; align-items: center; margin-top: 5px;">
+                                            <label style="font-weight: normal;"><input type="radio" name="deliveryPlace" value="Hospital"> Hospital</label>
+                                            <label style="font-weight: normal;"><input type="radio" name="deliveryPlace" value="Home"> Home</label>
+                                            <div style="display: flex; align-items: center; gap: 10px;">
+                                                <label style="font-weight: normal;"><input type="radio" name="deliveryPlace" value="Private Clinic"> Private Clinic:</label>
+                                                <input type="text" name="deliveryPlaceDetail" class="form-underline-input" style="width: 200px;">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h4 class="section-label">Family Background</h4>
+                                    <div class="grid-2">
+                                        <div class="input-grp"><label>Mother's Name</label><input type="text" name="ch-mother-name"></div>
+                                        <div class="input-grp"><label>Age</label><input type="text" name="ch-mother-age" style="width: 60px;"></div>
+                                    </div>
+
+                                    <div class="input-grp-aligned">
+                                        <label>Highest Grade Completed (Mother)</label>
+                                        <input type="text" name="ch-mother-edu" class="form-underline-input">
+                                    </div>
+
+                                    <div class="grid-2" style="margin-top: 15px;">
+                                        <div class="input-grp"><label>Father's Name</label><input type="text" name="ch-father-name"></div>
+                                        <div class="input-grp"><label>Age</label><input type="text" name="ch-father-age" style="width: 60px;"></div>
+                                    </div>
+
+                                    <div class="input-grp-aligned">
+                                        <label>Highest Grade Completed (Father)</label>
+                                        <input type="text" name="ch-father-edu" class="form-underline-input">
+                                    </div>
+
+                                    <div class="grid-2" style="margin-top: 15px;">
+                                        <div class="input-grp"><label>Occupation</label><input type="text" name="ch-occupation"></div>
+                                        <div class="input-grp"><label>Contact No.</label><input type="text" name="ch-contact"></div>
+                                    </div>
+                                    <div class="input-grp-aligned" style="margin-top: 15px;">
+                                        <label>Address</label>
+                                        <input type="text" name="ch-address" class="form-underline-input">
+                                    </div>
+
+                                    <div class="grid-2">
+                                        <div class="input-grp"><label>High Risk Code</label><input type="text" name="ch-high-risk"></div>
+                                        <div class="input-grp"><label>Type of Feeding</label><input type="text" name="ch-feeding"></div>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <h4 class="section-label white-text">Type of Immunization</h4>
+                                    <table class="vax-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Vaccine</th>
+                                                <th>1st Dose</th>
+                                                <th>2nd Dose</th>
+                                                <th>3rd Dose</th>
+                                                <th class="sd-col">SD</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td>BCG</td>
+                                                <td><input type="text" name="vax-bcg-1" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-bcg-2" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-bcg-3" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-bcg-sd" class="vax-date-input" style="text-align: left;"></td>
+                                            </tr>
+                                            <tr>
+                                                <td>PCV</td>
+                                                <td><input type="text" name="vax-pcv-1" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-pcv-2" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-pcv-3" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-pcv-sd" class="vax-date-input" style="text-align: left;"></td>
+                                            </tr>
+                                            <tr>
+                                                <td>PENTA</td>
+                                                <td><input type="text" name="vax-penta-1" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-penta-2" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-penta-3" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-penta-sd" class="vax-date-input" style="text-align: left;"></td>
+                                            </tr>
+                                            <tr>
+                                                <td>OPV</td>
+                                                <td><input type="text" name="vax-opv-1" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-opv-2" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-opv-3" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-opv-sd" class="vax-date-input" style="text-align: left;"></td>
+                                            </tr>
+                                            <tr>
+                                                <td>VIT A</td>
+                                                <td><input type="text" name="vax-vita-1" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-vita-2" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-vita-3" class="vax-date-input" placeholder="mm/dd/yy"></td>
+                                                <td><input type="text" name="vax-vita-sd" class="vax-date-input" style="text-align: left;"></td>
+                                            </tr>
+                                            <tr>
+                                                <td>MEASLES</td>
+                                                <td><input type="text" name="vax-meas-1" class="vax-date-input" placeholder="1st Dose"></td>
+                                                <td><input type="text" name="vax-meas-2" class="vax-date-input" placeholder="2nd Dose"></td>
+                                                <td>-</td>
+                                                <td><input type="text" name="vax-meas-sd" class="vax-date-input" style="text-align: left;"></td>
+                                            </tr>
+                                            <tr>
+                                                <td>MMR</td>
+                                                <td><input type="text" name="vax-mmr-1" class="vax-date-input" placeholder="1st Dose"></td>
+                                                <td><input type="text" name="vax-mmr-2" class="vax-date-input" placeholder="2nd Dose"></td>
+                                                -
+                                                <td>-</td>
+                                                <td><input type="text" name="vax-mmr-sd" class="vax-date-input" style="text-align: left;"></td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                    <div style="margin-top: 20px;">
+                                        <div class="input-row-aligned" style="margin-bottom: 15px;">
+                                            <label style="width: 120px; font-weight: 700; color: #334155;">HEPA B</label>
+                                            <input type="text" name="vax-hepa" class="vax-date-input" placeholder="Date Given" style="flex: 1; text-align: center; padding-left: 10px;">
+                                        </div>
+                                        <div class="input-row-aligned">
+                                            <label style="width: 120px; font-weight: 700; color: #334155;">NBS</label>
+                                            <input type="text" name="vax-nbs" class="vax-date-input" placeholder="Date Given" style="flex: 1; text-align: center; padding-left: 10px;">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <hr style="margin: 40px 0; border: 0; border-top: 1px solid #e2e8f0;">
+
+                                <div class="form-section">
+                                    <table class="clinical-table">
+                                        <thead>
+                                            <tr>
+                                                <th>DATE</th>
+                                                <th>AGE</th>
+                                                <th>WT</th>
+                                                <th>HT</th>
+                                                <th>TEMP</th>
+                                                <th>NURSE NOTES</th>
+                                                <th>PHYSICIAN'S FINDINGS</th>
+                                            </tr>
+                                        </thead>
+
+                                        <tbody>
+                                            <tr>
+                                                <td><input type="text" class="table-cell-input"></td>
+                                                <td><input type="text" class="table-cell-input"></td>
+                                                <td><input type="text" class="table-cell-input"></td>
+                                                <td><input type="text" class="table-cell-input"></td>
+                                                <td><input type="text" class="table-cell-input"></td>
+                                                <td><input type="text" class="table-cell-input"></td>
+                                                <td><input type="text" class="table-cell-input"></td>
+                                            </tr>
+                                            <tr><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td></tr>
+                                            <tr><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td></tr>
+                                            <tr><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td></tr>
+                                            <tr><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td></tr>
+                                            <tr><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td></tr>
+                                            <tr><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td></tr>
+                                            <tr><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td></tr>
+                                            <tr><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td></tr>
+                                            <tr><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td><td><input type="text" class="table-cell-input"></td></tr>
+                                        </tbody>
+                                    </table>
+
+                                </div>
+
+                                <div class="form-actions" style="display: flex; gap: 10px; margin-top: 20px;">
+                                    <button type="submit" class="btn primary-btn" style="width: 220px;">SAVE FORM</button>
+                                    <button type="button" class="btn secondary-btn" style="width: 220px; background:#6c757d; color:white;" onclick="backToProfile()">BACK TO PROFILE</button>
+
+                                </div>
+
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="checkup-section" style="display: none;">
+                    <div class="investigation-container">
+                        <div class="medical-form-card">
+                            <div class="form-header-area">
+                                <h2>MEDICAL EXAMINATION FORM</h2>
+                                <p>Clinical Assessment and Physical Examination Record</p>
+                            </div>
+
+                            <form id="checkupForm">
+                                <div class="form-section">
+                                    <span class="section-label">Personal Information</span>
+
+                                    <div class="exam-row">
+                                        <div class="input-grp exam-w-md">
+                                            <label for="examCaseNo">Hospital Case #</label>
+                                            <input type="text" id="examCaseNo" maxlength="50" autocomplete="off" placeholder="Type case no.">
+                                        </div>
+                                        <div class="input-grp exam-w-xl">
+                                            <label for="examName">Full Name</label>
+                                            <input type="text" id="examName" placeholder="First, Middle, Last" required>
+                                        </div>
+                                    </div>
+
+                                    <div class="exam-row">
+                                        <div class="input-grp exam-w-md">
+                                            <label for="examDob">Date of Birth</label>
+                                            <input type="date" id="examDob">
+                                        </div>
+                                        <div class="input-grp exam-w-xs">
+                                            <label for="examAge">Age</label>
+                                            <input type="number" id="examAge" min="0" max="130" placeholder="0">
+                                        </div>
+                                        <div class="input-grp exam-w-sm">
+                                            <label for="examGender">Sex</label>
+                                            <select id="examGender">
+                                                <option value="">Select</option>
+                                                <option value="Male">Male</option>
+                                                <option value="Female">Female</option>
+                                            </select>
+                                        </div>
+                                        <div class="input-grp exam-w-md">
+                                            <label for="examContact">Contact Number</label>
+                                            <input type="tel" id="examContact" placeholder="09xxxxxxxxx">
+                                        </div>
+                                    </div>
+
+                                    <div class="exam-row">
+                                        <div class="input-grp exam-w-xxl">
+                                            <label for="examAddress">Address</label>
+                                            <input type="text" id="examAddress" placeholder="House No., Barangay, City/Province">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <span class="section-label">Vital Signs</span>
+                                    <div class="exam-row">
+                                        <div class="input-grp exam-w-sm">
+                                            <label for="examBP">Blood Pressure</label>
+                                            <input type="text" id="examBP" placeholder="e.g. 120/80" maxlength="20">
+                                        </div>
+                                        <div class="input-grp exam-w-xs">
+                                            <label for="examTemp">Temp (&deg;C)</label>
+                                            <input type="text" id="examTemp" placeholder="36.5" inputmode="decimal" maxlength="20">
+                                        </div>
+                                        <div class="input-grp exam-w-xs">
+                                            <label for="examHeartRate">Heart Rate</label>
+                                            <input type="text" id="examHeartRate" placeholder="bpm" inputmode="numeric" maxlength="20">
+                                        </div>
+                                        <div class="input-grp exam-w-xs">
+                                            <label for="examWeight">Weight (kg)</label>
+                                            <input type="text" id="examWeight" placeholder="kg" inputmode="decimal" maxlength="20">
+                                        </div>
+                                        <div class="input-grp exam-w-xs">
+                                            <label for="examHeight">Height (cm)</label>
+                                            <input type="text" id="examHeight" placeholder="cm" inputmode="decimal" maxlength="20">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="form-section">
+                                    <span class="section-label">Medical Assessment</span>
+                                    <div class="input-grp">
+                                        <label for="examComplaint">Chief Complaint / Findings</label>
+                                        <textarea id="examComplaint" rows="3" placeholder="Reason for visit..." maxlength="4000"></textarea>
+                                    </div>
+                                    <div class="input-grp" style="margin-top: 15px;">
+                                        <label for="examDiagnosis">Diagnosis / Recommendations</label>
+                                        <textarea id="examDiagnosis" rows="3" placeholder="Doctor's notes..." maxlength="4000"></textarea>
+                                    </div>
+                                </div>
+
+                                <div class="form-actions" style="display: flex; gap: 10px; margin-top: 20px;">
+                                    <button type="submit" class="btn primary-btn" style="width: 220px;">SAVE FORM</button>
+                                    <button type="button" class="btn secondary-btn" style="width: 220px; background:#6c757d; color:white;" onclick="backToProfile()">BACK TO PROFILE</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+
+            </div>
+        </div>
+    </div>
+
+
+
+
+
+
+    <script src="~/js/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,113 @@
+# QuickMend
+
+QuickMend is an ASP.NET Core queue and patient-record system using MySQL/MariaDB.
+
+## Project layout
+
+```text
+QuickMend/
+|-- QuickMend1.slnx
+|-- database/
+|   |-- quickmend_schema.sql
+|   `-- schema_records_update.sql
+`-- QuickMend1/
+    |-- Controllers/       HTTP and API endpoints
+    |-- Data/              Entity Framework database context
+    |-- Models/            Database entities
+    |-- Views/             Razor pages
+    |-- wwwroot/           Browser CSS and JavaScript
+    |-- appsettings.json   Runtime configuration
+    `-- Program.cs         Application startup
+```
+
+## Run locally
+
+1. Install the .NET 10 SDK.
+2. Start MySQL/MariaDB on port `3306`.
+3. Import `database/quickmend_schema.sql`.
+4. If there are no staff users yet, set a one-time bootstrap administrator password (at least 12 characters):
+
+```powershell
+$env:InitialAdmin__Username = "admin"
+$env:InitialAdmin__Password = "use-a-unique-password-of-at-least-12-characters"
+dotnet run --project .\QuickMend1\QuickMend1.csproj
+```
+
+The application uses `http://localhost:5232` from the project launch settings.
+Once the administrator has been created, remove `InitialAdmin__Password` from
+the process/deployment environment. The bootstrap value is only read when the
+staff table has no users.
+
+For hosted environments:
+
+```text
+ConnectionStrings__QuickMend=<provider connection string>
+InitialAdmin__Username=<first administrator username>
+InitialAdmin__Password=<unique password of at least 12 characters>
+```
+
+Use a least-privilege database account. Production startup rejects a blank
+database password or the MySQL `root` account.
+
+The application creates all tables when the connected database is empty. For
+an existing database, startup adds new nullable/audit columns without removing
+existing records; the SQL scripts in `database/` are also available for manual
+schema upgrades.
+
+## Registration types
+
+- **I'm at the clinic** creates a same-day walk-in queue ticket.
+- **Plan a future visit** submits a preferred date/time request. It is not a
+  confirmed appointment or reserved capacity; clinic staff must confirm it.
+
+Configure actual appointment capacity and confirmation operations with the
+clinic before presenting the request as a guaranteed booking.
+
+## Railway deployment (demo)
+
+The root `Dockerfile` publishes the .NET app and listens on Railway's `PORT`.
+Use [.env.example](./.env.example) as the variable template; the local `.env`
+is ignored and must not be committed. Railway does not load a project `.env`
+file automatically, so add the entries to the app service's **Variables**.
+Change `MySQL` in the connection-string references if your database service
+has a different name. Replace every password placeholder with a unique secret;
+do not use the example values.
+
+For a demo deployment:
+
+1. Push this folder to a Git repository and create a Railway project from it.
+2. Add a MySQL service in the same Railway project and attach a persistent volume.
+3. Configure the app's `ConnectionStrings__QuickMend` with the MySQL service
+   host, port, database, and a dedicated application user (not `root`).
+   The application database user needs table-creation/alter permissions for
+   first startup and schema upgrades, plus normal read/write permissions.
+   Create that user in the MySQL service using the same username/password
+   configured as `QUICKMEND_DB_USER` and `QUICKMEND_DB_PASSWORD`:
+
+   ```sql
+   CREATE USER 'quickmend_app'@'%' IDENTIFIED BY 'replace-with-the-same-password';
+   GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX
+     ON `your_database_name`.* TO 'quickmend_app'@'%';
+   ```
+
+   Replace the database name and password with the actual MySQL service values.
+4. Set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so HTTPS redirects and
+   per-IP login throttling use Railway's forwarded request information. Only
+   enable this when the app is reachable through Railway's trusted ingress;
+   do not expose the container directly.
+5. Configure `InitialAdmin__Username` and a unique
+   `InitialAdmin__Password` of at least 12 characters for the first start.
+   Remove `InitialAdmin__Password` and its `INITIAL_ADMIN_PASSWORD` source
+   variable once the first admin has been created.
+6. Add a public domain to the **app service only**. Keep the database private.
+
+Railway's current Free plan includes $1/month of usage credit; services sleep
+after a period of inactivity and wake on a request. This can be enough for a
+small classroom/demo workload, but it does not promise always-on hosting.
+Monitor usage and back up the database independently. For a continuously
+available app, budget for a paid plan.
+
+Do not store real patient information on a free/demo deployment. Before any
+real clinic use, obtain the clinic's privacy/security approval, verify
+applicable health-data compliance and contractual protections, and set up
+access auditing, backups, retention, and incident response.
