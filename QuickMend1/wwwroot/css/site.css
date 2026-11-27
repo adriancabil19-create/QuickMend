@@ -1796,7 +1796,7 @@ input[type="radio"] {
 .q-late { display: block; color: #c0392b; font-size: 0.75rem; font-weight: bold; margin-top: 3px; }
 
 /* ---- Appointment time dialog ---- */
-.schedule-dialog { border: none; border-radius: 10px; padding: 22px; width: min(460px, 94vw); box-shadow: 0 10px 40px rgba(0,0,0,0.25); }
+.schedule-dialog { border: none; border-radius: 10px; padding: 22px; width: min(460px, 94vw); max-height: 90vh; overflow-y: auto; box-sizing: border-box; box-shadow: 0 10px 40px rgba(0,0,0,0.25); }
 .schedule-dialog::backdrop { background: rgba(15, 23, 42, 0.55); }
 .schedule-dialog h3 { margin: 0 0 12px; color: #1e4d92; font-size: 1.15rem; }
 .schedule-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 10px; font-size: 0.9rem; }
@@ -1805,6 +1805,10 @@ input[type="radio"] {
 .schedule-help { color: #475569; font-size: 0.85rem; margin: 6px 0 10px; }
 .schedule-taken { background: #f8fafc; border-radius: 6px; padding: 8px 12px; margin-top: 12px; font-size: 0.85rem; }
 .schedule-taken ul { margin: 4px 0 0; padding-left: 18px; max-height: 140px; overflow-y: auto; }
+.schedule-queue-preview ol { margin: 4px 0 0; padding-left: 22px; max-height: 160px; overflow-y: auto; }
+.schedule-queue-count { margin: 5px 0 0; font-weight: 600; }
+.schedule-order-reason { display: block; color: #64748b; font-size: 0.8rem; }
+.schedule-queue-note { margin: 8px 0 0; color: #64748b; font-size: 0.78rem; }
 .schedule-error { color: #c0392b; font-weight: bold; min-height: 1.2em; margin: 8px 0 0; }
 .schedule-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 

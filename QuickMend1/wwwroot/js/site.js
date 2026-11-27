@@ -789,13 +789,23 @@ async function findTicket(queueNum, date) {
 async function openScheduleDialog(mode, queueNum, date) {
     const dlg = document.getElementById('scheduleDialog');
     if (!dlg) return;
-    let p, dayList = [];
+    let p, dayList = [], dayData, callOrder = [];
     try {
-        const res = await fetch(`${QUEUE_API}?date=${encodeURIComponent(date)}`);
-        const data = res.ok ? await res.json() : {};
-        dayList = data.online || [];
+        const queryDate = encodeURIComponent(date);
+        const [queueRes, nextRes] = await Promise.all([
+            fetch(`${QUEUE_API}?date=${queryDate}`),
+            fetch(`${QUEUE_API}/next?date=${queryDate}`)
+        ]);
+        if (!queueRes.ok || !nextRes.ok)
+            throw new Error('Could not load the queue and call-order preview.');
+        [dayData, callOrder] = await Promise.all([queueRes.json(), nextRes.json()]);
+        dayList = dayData.online || [];
         p = dayList.find(t => t.queueNum === queueNum) || await findTicket(queueNum, date);
-    } catch (err) { console.error(err); }
+    } catch (err) {
+        console.error(err);
+        alert('Could not load the appointment and walk-in schedule. Please refresh and try again.');
+        return;
+    }
     if (!p) { alert('Ticket not found. Refresh the queue and try again.'); return; }
 
     scheduleTarget = { mode, queueNum, date };
@@ -815,6 +825,17 @@ async function openScheduleDialog(mode, queueNum, date) {
     document.getElementById('scheduleTaken').innerHTML = taken.length
         ? taken.map(t => `<li><strong>${escapeHtml(formatTime(t.scheduledTime))}</strong> – ${escapeHtml(t.queueNum)} ${escapeHtml(t.patientName)}</li>`).join('')
         : '<li>None yet.</li>';
+
+    const waitingWalkIns = (dayData.walkIn || []).filter(t => t.status === 'WAITING');
+    const walkInCount = waitingWalkIns.length;
+    setText('scheduleWalkInCount', `${walkInCount} walk-in${walkInCount === 1 ? '' : 's'} currently waiting.`);
+    const callOrderList = document.getElementById('scheduleCallOrder');
+    callOrderList.innerHTML = callOrder.length
+        ? callOrder.map((t, index) => `
+            <li><strong>${index + 1}. ${escapeHtml(t.ticketType)} ${escapeHtml(t.queueNum)}</strong>
+                — ${escapeHtml(t.patientName)} <span class="schedule-order-reason">${escapeHtml(t.reason)}</span>
+            </li>`).join('')
+        : '<li>No patients are currently waiting to be called for this date.</li>';
 
     const timeInput = document.getElementById('scheduleTime');
     timeInput.value = p.scheduledTime ? String(p.scheduledTime).substring(0, 5) : '';

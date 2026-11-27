@@ -194,8 +194,14 @@
                         <label class="field-label" for="scheduleNote">Note (optional)</label>
                         <input type="text" id="scheduleNote" class="form-input" maxlength="255" placeholder="e.g. Patient asked for the afternoon">
                         <div class="schedule-taken">
-                            <strong>Times already given that day:</strong>
+                            <strong>Other online appointment times that day:</strong>
                             <ul id="scheduleTaken"></ul>
+                        </div>
+                        <div class="schedule-taken schedule-queue-preview">
+                            <strong>Walk-ins and current call order:</strong>
+                            <p id="scheduleWalkInCount" class="schedule-queue-count"></p>
+                            <ol id="scheduleCallOrder"></ol>
+                            <p class="schedule-queue-note">This is the current order for patients already waiting, not a guaranteed service-time estimate. New arrivals, priority needs, and clinic delays can change it.</p>
                         </div>
                         <p id="scheduleError" class="schedule-error" role="alert"></p>
                         <div class="schedule-actions">
