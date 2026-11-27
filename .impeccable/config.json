@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "QuickMendMonitor/wwwroot/index.html"
+        ],
+        "createdAt": "2026-11-27T21:20:07.431Z",
+        "reason": "Claude triage: .monitor-now-card has padding clamp(24px,4vw,56px); 1920x1080 screenshot shows text well inset; detector does not resolve clamp()"
+      }
+    ]
+  }
+}
