@@ -29,6 +29,10 @@ namespace QuickMend1.Data
                 e.Property(x => x.PreferredTime).HasColumnName("preferred_time");
                 e.Property(x => x.CreatedAt).HasColumnName("created_at");
                 e.Property(x => x.ServedAt).HasColumnName("served_at");
+                e.Property(x => x.StatusUpdatedAt).HasColumnName("status_updated_at");
+                e.Property(x => x.StatusUpdatedBy).HasColumnName("status_updated_by").HasMaxLength(50);
+                e.Property(x => x.StatusNote).HasColumnName("status_note").HasMaxLength(255);
+                e.Property(x => x.Status).HasMaxLength(16);
             });
 
             modelBuilder.Entity<PatientRecord>(e =>

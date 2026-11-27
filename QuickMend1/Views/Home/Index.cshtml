@@ -295,14 +295,17 @@
                             <div class="stat-card">
                                 <span class="stat-label">TODAY'S PATIENTS</span>
                                 <h2 class="stat-val" id="count-total">0</h2>
+                                <small id="count-breakdown" style="color: #64748b;"></small>
                             </div>
                             <div class="stat-card">
                                 <span class="stat-label">PENDING QUEUE</span>
                                 <h2 class="stat-val" id="count-pending">0</h2>
+                                <small id="count-toconfirm" style="color: #6a1b9a;"></small>
                             </div>
                             <div class="stat-card">
                                 <span class="stat-label">AVG. WAIT TIME</span>
-                                <h2 class="stat-val">--</h2>
+                                <h2 class="stat-val" id="count-avgwait">--</h2>
+                                <small id="count-avgwait-note" style="color: #64748b;"></small>
                             </div>
                         </div>
 
@@ -315,40 +318,102 @@
                     </div>
 
                     <div id="tab-queue" style="display: none; padding: 20px;">
-                        <div style="background: #fff; padding: 15px; border-radius: 4px; margin-bottom: 20px; border: 1px solid #e3f2fd; display: flex; align-items: center; gap: 15px;">
-                            <span style="font-weight: bold; color: #1e4d92; font-size: 0.9rem;">View Queue For:</span>
-                            <input type="date" id="queueDateFilter" onchange="changeDashboardDate(this.value)" style="padding: 6px 12px; border: 1px solid #1e4d92; border-radius: 4px; color: #333; outline: none;">
+                        <div class="queue-toolbar">
+                            <label for="queueDateFilter" class="queue-toolbar-label">View Queue For:</label>
+                            <input type="date" id="queueDateFilter" onchange="changeDashboardDate(this.value)" class="queue-date-input">
+                            <span id="queueRoleNote" class="queue-role-note"></span>
                         </div>
 
-                        <div class="records-card" style="margin-bottom: 30px;">
-                            <div class="records-header" style="background-color: #1e4d92; padding: 10px 15px; border-radius: 4px 4px 0 0;">
-                                <h3 style="color: #ffffff; margin: 0; font-size: 1rem;">Walk-in</h3>
+                        <!-- One button for both lanes: fills the gap when an online patient is late. -->
+                        <div class="records-card call-next-card" id="callNextCard">
+                            <button type="button" class="btn q-btn q-btn-primary call-next-btn" onclick="callNextPatient()">CALL NEXT PATIENT</button>
+                            <div class="call-next-info">
+                                <div><strong>Next up:</strong> <span id="callNextPreview">--</span></div>
+                                <div class="call-next-rule">Order: patients whose turn has come (priority first) &rarr; online patients keep their booked time if they check in within 30 minutes; late arrivals line up by arrival &rarr; early arrivals only if no one else is waiting.</div>
+                                <div id="callNextResult" class="call-next-result" role="status" aria-live="polite"></div>
                             </div>
-                            <div class="table-responsive">
+                        </div>
+
+                        <!-- Find a patient (forgot / lost ticket). Admin + Receptionist only. -->
+                        <div class="records-card queue-search-card" id="queueSearchCard">
+                            <form id="queueSearchForm" class="queue-search-form" autocomplete="off">
+                                <label for="queueSearchInput" class="queue-toolbar-label">Find patient:</label>
+                                <input type="search" id="queueSearchInput" class="form-input" placeholder="Family name, first name, or ticket no. (e.g. Dela Cruz, ON-03)" minlength="2" maxlength="100">
+                                <button type="submit" class="btn primary-btn q-btn">SEARCH</button>
+                                <button type="button" class="btn q-btn q-btn-outline" id="queueSearchClear" style="display:none;">CLEAR</button>
+                            </form>
+                            <div id="queueSearchResults" class="table-responsive" style="display:none;">
                                 <table class="patient-table">
                                     <thead>
                                         <tr>
+                                            <th>DATE</th>
                                             <th>QUEUE NO.</th>
                                             <th>PATIENT NAME</th>
-                                            <th>TYPE OF PATIENT</th>
                                             <th>TYPE</th>
-                                            <th>TIME REGISTERED</th>
+                                            <th>BOOKED TIME</th>
                                             <th>STATUS</th>
                                             <th>ACTION</th>
                                         </tr>
                                     </thead>
-                                    <tbody id="walkInTableBody">
-                                        <tr>
-                                            <td colspan="7" style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">No walk-in patients.</td>
-                                        </tr>
-                                    </tbody>
+                                    <tbody id="queueSearchBody"></tbody>
                                 </table>
                             </div>
                         </div>
 
-                        <div class="records-card">
-                            <div class="records-header" style="background-color: #1e4d92; padding: 10px 15px; border-radius: 4px 4px 0 0;">
-                                <h3 style="color: #ffffff; margin: 0; font-size: 1rem;">Online</h3>
+                        <div class="queue-lanes">
+                            <div class="records-card queue-lane">
+                                <div class="records-header queue-lane-header">
+                                    <h3>Walk-in Lane</h3>
+                                    <span class="queue-lane-meta">Now serving: <strong id="laneWalkInServing">--</strong> &middot; <span id="laneWalkInCount">0</span> waiting</span>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="patient-table">
+                                        <thead>
+                                            <tr>
+                                                <th>QUEUE NO.</th>
+                                                <th>PATIENT NAME</th>
+                                                <th>TYPE OF PATIENT</th>
+                                                <th>TIME REGISTERED</th>
+                                                <th>STATUS</th>
+                                                <th>ACTION</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="walkInTableBody">
+                                            <tr><td colspan="6" class="queue-empty">No walk-in patients.</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="records-card queue-lane">
+                                <div class="records-header queue-lane-header queue-lane-online">
+                                    <h3>Online Lane</h3>
+                                    <span class="queue-lane-meta">Now serving: <strong id="laneOnlineServing">--</strong> &middot; <span id="laneOnlineCount">0</span> checked in &middot; <span id="laneOnlineBooked">0</span> booked &middot; <span id="laneOnlineToConfirm">0</span> to confirm</span>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="patient-table">
+                                        <thead>
+                                            <tr>
+                                                <th>QUEUE NO.</th>
+                                                <th>PATIENT NAME</th>
+                                                <th>TYPE OF PATIENT</th>
+                                                <th>BOOKED TIME</th>
+                                                <th>STATUS</th>
+                                                <th>ACTION</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="onlineTableBody">
+                                            <tr><td colspan="6" class="queue-empty">No online patients.</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="records-card queue-closed-card">
+                            <div class="records-header queue-lane-header queue-lane-closed">
+                                <h3>No-show, Cancelled &amp; Declined</h3>
+                                <span class="queue-lane-meta"><span id="laneClosedCount">0</span> for this day</span>
                             </div>
                             <div class="table-responsive">
                                 <table class="patient-table">
@@ -356,17 +421,15 @@
                                         <tr>
                                             <th>QUEUE NO.</th>
                                             <th>PATIENT NAME</th>
-                                            <th>TYPE OF PATIENT</th>
                                             <th>TYPE</th>
-                                            <th>PREFERRED TIME</th>
                                             <th>STATUS</th>
+                                            <th>REASON</th>
+                                            <th>UPDATED</th>
                                             <th>ACTION</th>
                                         </tr>
                                     </thead>
-                                    <tbody id="onlineTableBody">
-                                        <tr>
-                                            <td colspan="7" style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">No online patients.</td>
-                                        </tr>
+                                    <tbody id="closedTableBody">
+                                        <tr><td colspan="7" class="queue-empty">None.</td></tr>
                                     </tbody>
                                 </table>
                             </div>
@@ -539,39 +602,25 @@
                     <! -- Display -->
 
                     <div id="displaySection" class="dashboard-content-area" style="display: none; padding: 20px;">
-
-                        <div class="queue-grid" style="display: grid; grid-template-columns: 3fr 1fr; gap: 20px; margin-top: 20px; min-height: 80vh;">
-
-                            <div class="q-card" style="display: flex; flex-direction: column; justify-content: center; text-align: center; border-top: 5px solid #1e4d92; background: #fff; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05);">
-
-
-                                <div id="monitorServingNumber" style="font-size: 10rem; font-weight: 800; color: #1e4d92; line-height: 1; padding: 20px 0;">--</div>
-
+                        <div class="monitor-grid">
+                            <div class="monitor-lane">
+                                <div class="monitor-lane-title">WALK-IN</div>
+                                <div class="monitor-label">NOW SERVING</div>
+                                <div id="monitorServingWalkIn" class="monitor-number">--</div>
+                                <div class="monitor-label">NEXT</div>
+                                <ol id="monitorUpcomingWalkIn" class="monitor-upcoming"><li>--</li></ol>
                             </div>
-
-                            <div class="q-card" style="border-top: 5px solid #1e4d92; background: #fff; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05);">
-                                <div class="q-card-title" style="font-weight: bold; color: #1e4d92; margin-bottom: 15px; font-size: 1.2rem;">UPCOMING</div>
-                                <table style="width: 100%; border-collapse: collapse;">
-                                    <thead>
-                                        <tr style="border-bottom: 2px solid #f0f2f5; color: #888; font-size: 0.9rem;">
-                                            <th style="text-align: left; padding: 12px;">TICKET NO.</th>
-                                            <th style="text-align: right; padding: 12px;">STATUS</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="monitorUpcomingBody">
-                                        <tr style="border-bottom: 1px solid #fafafa;">
-                                            <td style="padding: 15px; font-weight: 600; font-size: 1.1rem; color: #333;">--</td>
-                                            <td style="text-align: right; padding: 15px;"><span class="status-waiting">Waiting</span></td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-
-                                <button onclick="switchTab('overview')" style="position: fixed; bottom: 20px; right: 20px; opacity: 0.5; background: #1e4d92; color: white; border: none; padding: 10px; border-radius: 5px; cursor: pointer;">
-                                    Exit Full Screen
-                                </button>
+                            <div class="monitor-lane monitor-lane-online">
+                                <div class="monitor-lane-title">ONLINE</div>
+                                <div class="monitor-label">NOW SERVING</div>
+                                <div id="monitorServingOnline" class="monitor-number">--</div>
+                                <div class="monitor-label">NEXT</div>
+                                <ol id="monitorUpcomingOnline" class="monitor-upcoming"><li>--</li></ol>
                             </div>
                         </div>
+                        <p class="monitor-footnote">Senior citizens, PWDs and pregnant patients are served first in the walk-in lane. Online patients: please check in at the reception when you arrive.</p>
 
+                        <button onclick="switchTab('overview')" class="monitor-exit">Exit Full Screen</button>
                     </div>
 
 

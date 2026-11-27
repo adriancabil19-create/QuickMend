@@ -19,7 +19,14 @@ namespace QuickMend1.Controllers
         private readonly ApplicationDbContext _db;
         private static readonly PasswordHasher<StaffUser> Hasher = new();
         public static readonly string[] ValidRoles = { "Admin", "Receptionist", "Nurse", "Doctor" };
-        private const int MinPasswordLength = 12;
+        public const int MinPasswordLength = 8;
+        public const string PasswordRule = "Password must be at least 8 characters and use letters and numbers only.";
+
+        // Shared password rule: letters (A-Z, a-z) and digits only, minimum length.
+        public static bool IsValidPassword([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? password) =>
+            !string.IsNullOrEmpty(password) &&
+            password.Length >= MinPasswordLength &&
+            password.All(char.IsAsciiLetterOrDigit);
 
         public AuthApiController(ApplicationDbContext db)
         {
@@ -105,8 +112,8 @@ namespace QuickMend1.Controllers
         {
             if (string.IsNullOrWhiteSpace(req.Username) || string.IsNullOrWhiteSpace(req.Password))
                 return BadRequest(new { error = "Username and password are required." });
-            if (req.Password.Length < MinPasswordLength)
-                return BadRequest(new { error = $"Password must be at least {MinPasswordLength} characters." });
+            if (!IsValidPassword(req.Password))
+                return BadRequest(new { error = PasswordRule });
             if (!ValidRoles.Contains(req.Role))
                 return BadRequest(new { error = "Role must be one of: " + string.Join(", ", ValidRoles) });
             if (await _db.StaffUsers.AnyAsync(u => u.Username == req.Username))
@@ -193,8 +200,8 @@ namespace QuickMend1.Controllers
         {
             var user = await _db.StaffUsers.FindAsync(id);
             if (user == null) return NotFound(new { error = "Account not found." });
-            if (string.IsNullOrEmpty(req.NewPassword) || req.NewPassword.Length < MinPasswordLength)
-                return BadRequest(new { error = $"Password must be at least {MinPasswordLength} characters." });
+            if (!IsValidPassword(req.NewPassword))
+                return BadRequest(new { error = PasswordRule });
 
             user.PasswordHash = Hasher.HashPassword(user, req.NewPassword);
             await _db.SaveChangesAsync();

@@ -11,6 +11,8 @@ RUN dotnet publish QuickMend1.csproj --configuration Release --output /app/publi
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 ENV ASPNETCORE_HTTP_PORTS=8080
+# Clinic time: "today", ticket times and wait times use Philippine time.
+ENV TZ=Asia/Manila
 COPY --from=build /app/publish .
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "QuickMend1.dll"]

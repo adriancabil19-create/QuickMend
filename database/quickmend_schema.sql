@@ -13,12 +13,17 @@ CREATE TABLE IF NOT EXISTS queue_tickets (
     ticket_type ENUM('Walk-in', 'Online') NOT NULL,
     patient_name VARCHAR(150) NOT NULL,
     patient_category ENUM('Regular', 'Senior Citizen', 'PWD', 'Pregnant') NOT NULL DEFAULT 'Regular',
-    status ENUM('WAITING', 'SERVED') NOT NULL DEFAULT 'WAITING',
+    -- Walk-in: WAITING -> SERVED | NO_SHOW | CANCELLED
+    -- Online:  PENDING -> CONFIRMED | DECLINED; CONFIRMED -> WAITING (checked in) -> SERVED
+    status VARCHAR(16) NOT NULL DEFAULT 'WAITING',
     service_date DATE NOT NULL,
     preferred_date DATE NULL,
     preferred_time TIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     served_at DATETIME NULL,
+    status_updated_at DATETIME NULL,
+    status_updated_by VARCHAR(50) NULL,
+    status_note VARCHAR(255) NULL,
     UNIQUE KEY uq_ticket_per_day (service_date, queue_num)
 );
 

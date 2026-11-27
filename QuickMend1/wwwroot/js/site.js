@@ -88,8 +88,10 @@ function resetAllData() {
     totalPatients = 0;
     pendingQueue = 0;
 
-    const monitorServing = document.getElementById('monitorServingNumber');
-    if (monitorServing) monitorServing.innerText = "--";
+    ['monitorServingWalkIn', 'monitorServingOnline'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = "--";
+    });
 
     updateDashboardStats();
     updateQueueUI();
@@ -120,18 +122,19 @@ function printQueueTicket(queueNumber, type, appointment = null) {
         <html>
             <head>
                 <style>
-                    @page { margin: 0; size: 80mm auto; }
+                    /* Xprinter XP-58: 58mm roll, ~48mm printable width */
+                    @page { margin: 0; size: 58mm auto; }
                     html, body {
                         margin: 0; padding: 0; height: auto;
                     }
                     body { 
-                        padding: 5px; width: 72mm; 
+                        padding: 2mm; width: 48mm; box-sizing: border-box;
                         font-family: 'Courier New', monospace; text-align: center;
                     }
                     .header { font-size: 1.1rem; font-weight: bold; }
                     .type { font-size: 0.8rem; text-transform: uppercase; margin-bottom: 5px; }
                     .divider { border-top: 1px dashed #000; margin: 5px 0; }
-                    .number { font-size: 3rem; font-weight: 900; line-height: 1; margin: 5px 0; }
+                    .number { font-size: 2.4rem; font-weight: 900; line-height: 1; margin: 5px 0; }
                     .appointment { font-size: 0.9rem; line-height: 1.4; }
                     .footer { font-size: 0.7rem; line-height: 1.1; margin-bottom: 0; }
                 </style>
@@ -147,7 +150,9 @@ function printQueueTicket(queueNumber, type, appointment = null) {
                     : ''}
                 <div class="footer">
                     ${appointment
-                    ? 'Request only; not a confirmed appointment. Contact the clinic to confirm.<br>'
+                    ? (appointment.confirmed
+                        ? 'Confirmed visit. Please check in at the reception when you arrive.<br>'
+                        : 'Request only; not a confirmed appointment. Contact the clinic to confirm.<br>')
                     : 'Please wait for your number.<br>'}
                     ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </div>
@@ -206,8 +211,9 @@ let currentUser = null; // { username, role, fullName }
 // logged-in role can see those.
 const ROLE_NAV = {
     Receptionist: ['nav-queue'],
-    Nurse: ['nav-forms', 'nav-records', 'nav-summary'],
-    Doctor: ['nav-forms', 'nav-records', 'nav-summary'],
+    // Nurse/Doctor get a read-only view of the queue (the "nurse's panel").
+    Nurse: ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary'],
+    Doctor: ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary'],
     Admin: ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers']
 };
 const ALL_GATED_NAV = ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers'];
@@ -478,32 +484,24 @@ function switchTab(tabId) {
 }
 
 // --- QUEUE LOGIC ---
-function syncUpcomingToStorage() {
-    const wTickets = Array.from(document.querySelectorAll('#walkInTableBody tr')).map(tr => tr.id.replace('row-', ''));
-    const oTickets = Array.from(document.querySelectorAll('#onlineTableBody tr')).map(tr => tr.id.replace('row-', ''));
-    const tickets = [...wTickets, ...oTickets].filter(id => id !== "" && !id.includes("No patients"));
-    localStorage.setItem('quickmend_upcoming_list', JSON.stringify(tickets));
-    localStorage.setItem('quickmend_list_trigger', Date.now());
-}
-
-function renderMonitorUpcoming(ticketArray) {
-    const monitorUpcoming = document.getElementById('monitorUpcomingBody');
-    if (!monitorUpcoming) return;
-    if (ticketArray.length === 0) {
-        monitorUpcoming.innerHTML = `<tr style="border-bottom: 1px solid #fafafa;"><td style="padding: 15px; font-weight: 600; font-size: 1.1rem; color: #333;">--</td><td style="text-align: right; padding: 15px;"><span class="status-waiting">Waiting</span></td></tr>`;
-        return;
-    }
-    monitorUpcoming.innerHTML = ticketArray.map(num => `
-        <tr id="monitor-row-${num}" style="border-bottom: 1px solid #fafafa;">
-            <td style="padding: 15px; font-weight: 600; font-size: 1.1rem; color: #333;">${num}</td>
-            <td style="text-align: right; padding: 15px;"><span class="status-waiting" style="color: #ef6c00;">Waiting</span></td>
-        </tr>
-    `).join('');
-}
-
-// Row order is decided by the server (QueueApiController.GetQueue):
-// walk-ins by priority then arrival, online by the time the patient chose.
+// Walk-in and online are two separate lanes, each with its own numbering
+// (W-xx / ON-xx), its own "now serving" and its own list. Order is decided
+// by the server (QueueApiController.GetQueue):
+//   walk-in : priority patients first, then first come first served
+//   online  : checked-in patients by booked time, then bookings not yet
+//             here, then requests still to confirm
 const PRIORITY_CATEGORIES = ["Senior Citizen", "PWD", "Pregnant"];
+const LATE_AFTER_MINUTES = 30; // a confirmed booking is flagged LATE this long after its time
+
+const STATUS_TEXT = {
+    PENDING: 'TO CONFIRM',
+    CONFIRMED: 'BOOKED',
+    WAITING: 'IN LINE',
+    SERVED: 'SERVED',
+    NO_SHOW: 'NO-SHOW',
+    CANCELLED: 'CANCELLED',
+    DECLINED: 'DECLINED'
+};
 
 // "08:30:00" or "08:30" -> "8:30 AM"
 function formatClock(timeStr) {
@@ -520,6 +518,10 @@ function formatLongDate(dateStr) {
     return isNaN(d) ? '' : d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+function ticketDate(p) {
+    return String(p.serviceDate || '').substring(0, 10);
+}
+
 // What the receptionist sees for an online patient: the time to call them.
 function preferredLabel(p) {
     const time = formatClock(p.preferredTime);
@@ -528,96 +530,366 @@ function preferredLabel(p) {
     return (day && day !== currentViewingDate) ? formatLongDate(day) + ' ' + time : time;
 }
 
-function renderQueueRows(tbody, list, isOnline) {
-    if (list.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">No patients.</td></tr>`;
-        return;
+// A confirmed booking whose time passed LATE_AFTER_MINUTES ago, today.
+function isLate(p) {
+    if (p.status !== 'CONFIRMED' || !p.preferredTime || ticketDate(p) !== getTodayString()) return false;
+    const [h, m] = String(p.preferredTime).split(':').map(Number);
+    const booked = new Date();
+    booked.setHours(h, m || 0, 0, 0);
+    return Date.now() - booked.getTime() > LATE_AFTER_MINUTES * 60000;
+}
+
+// Only Admin/Receptionist control the queue; Nurse/Doctor view it.
+function canControlQueue() {
+    return !!currentUser && ['Admin', 'Receptionist'].includes(currentUser.role);
+}
+
+function statusLabel(p) {
+    const s = p.status;
+    return `<span class="q-status q-status-${escapeAttr(s)}">${escapeHtml(STATUS_TEXT[s] || s)}</span>`
+        + (isLate(p) ? `<span class="q-late">LATE – not checked in</span>` : '');
+}
+
+function qBtn(label, cls, op, p, title) {
+    return `<button type="button" class="btn q-btn ${cls}" title="${escapeAttr(title || '')}"
+        onclick="queueAction('${escapeAttr(op)}', '${escapeAttr(p.queueNum)}', '${escapeAttr(ticketDate(p))}')">${label}</button>`;
+}
+
+function reprintBtn(p) {
+    return `<button type="button" class="btn q-btn q-btn-outline" title="Print this ticket again"
+        onclick="reprintTicket('${escapeAttr(p.queueNum)}', '${escapeAttr(ticketDate(p))}')">REPRINT</button>`;
+}
+
+// The buttons a ticket gets depend on its status (same rules the server enforces).
+function queueActions(p, isFirstInLine) {
+    if (!canControlQueue()) return '<span style="color:#94a3b8;">View only</span>';
+    const isToday = ticketDate(p) === getTodayString();
+    const b = [];
+    switch (p.status) {
+        case 'PENDING':
+            b.push(qBtn('CONFIRM', 'q-btn-green', 'confirm', p, 'Details checked - accept this booking'));
+            b.push(qBtn('DECLINE', 'q-btn-danger', 'decline', p, 'Invalid or duplicate request'));
+            break;
+        case 'CONFIRMED':
+            if (isToday) b.push(qBtn('CHECK IN', 'q-btn-green', 'checkin', p, 'Patient has arrived - put them in the online lane'));
+            b.push(qBtn('NO-SHOW', 'q-btn-danger', 'noshow', p, 'Patient did not come'));
+            b.push(qBtn('CANCEL', 'q-btn-danger', 'cancel', p, 'Patient cancelled'));
+            break;
+        case 'WAITING':
+            b.push(qBtn('CALL', 'q-btn-outline', 'call', p, 'Call this patient now (out of the suggested order)'));
+            b.push(qBtn('NO-SHOW', 'q-btn-danger', 'noshow', p, 'Patient did not answer when called'));
+            b.push(qBtn('CANCEL', 'q-btn-danger', 'cancel', p, 'Patient left / cancelled'));
+            break;
+        case 'NO_SHOW':
+        case 'CANCELLED':
+            if (isToday) b.push(qBtn('RE-QUEUE', 'q-btn-outline', 'restore', p, 'Patient is here now - put them back in line'));
+            break;
     }
+    if (['PENDING', 'CONFIRMED', 'WAITING'].includes(p.status)) b.push(reprintBtn(p));
+    return `<div class="q-actions">${b.join('')}</div>`;
+}
+
+function emptyRow(tbody, cols, text) {
+    tbody.innerHTML = `<tr><td colspan="${cols}" class="queue-empty">${text}</td></tr>`;
+}
+
+function categoryCell(p) {
+    return escapeHtml(p.patientCategory)
+        + (PRIORITY_CATEGORIES.includes(p.patientCategory) ? ' <span title="Priority lane" style="color:#e74c3c;">&#9733;</span>' : '');
+}
+
+function renderWalkInRows(tbody, list) {
+    if (list.length === 0) return emptyRow(tbody, 6, 'No walk-in patients in line.');
     tbody.innerHTML = list.map((p, idx) => `
-        <tr id="row-${escapeHtml(p.queueNum)}">
+        <tr>
             <td><strong>${escapeHtml(p.queueNum)}</strong></td>
             <td>${escapeHtml(p.patientName)}</td>
-            <td>${escapeHtml(p.patientCategory)}${PRIORITY_CATEGORIES.includes(p.patientCategory) ? ' <span title="Priority lane" style="color:#e74c3c;">&#9733;</span>' : ''}</td>
-            <td>${escapeHtml(p.ticketType)}</td>
-            <td>${isOnline
-            ? '<strong>' + escapeHtml(preferredLabel(p)) + '</strong>'
-            : escapeHtml(new Date(p.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</td>
-            <td><span style="color: #ef6c00; font-weight: bold;">${escapeHtml(p.status)}</span></td>
-            <td><button class="btn primary-btn" style="padding: 5px 10px; font-size: 0.8rem; background-color: #1e4d92;" onclick="callPatient('${escapeAttr(p.queueNum)}')">${idx === 0 ? 'CALL NEXT' : 'CALL'}</button></td>
+            <td>${categoryCell(p)}</td>
+            <td>${escapeHtml(new Date(p.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</td>
+            <td>${statusLabel(p)}</td>
+            <td>${queueActions(p, idx === 0)}</td>
         </tr>`).join('');
 }
 
-// MYSQL INTEGRATION: pulls the current queue straight from the database
-// instead of localStorage, so every terminal/PC hitting this app sees the
-// same list.
+function renderOnlineRows(tbody, list) {
+    if (list.length === 0) return emptyRow(tbody, 6, 'No online patients.');
+    const firstInLine = list.findIndex(p => p.status === 'WAITING');
+    tbody.innerHTML = list.map((p, idx) => `
+        <tr>
+            <td><strong>${escapeHtml(p.queueNum)}</strong></td>
+            <td>${escapeHtml(p.patientName)}</td>
+            <td>${categoryCell(p)}</td>
+            <td><strong>${escapeHtml(preferredLabel(p))}</strong></td>
+            <td>${statusLabel(p)}</td>
+            <td>${queueActions(p, idx === firstInLine)}</td>
+        </tr>`).join('');
+}
+
+function renderClosedRows(tbody, list) {
+    if (list.length === 0) return emptyRow(tbody, 7, 'None.');
+    tbody.innerHTML = list.map(p => `
+        <tr>
+            <td><strong>${escapeHtml(p.queueNum)}</strong></td>
+            <td>${escapeHtml(p.patientName)}</td>
+            <td>${escapeHtml(p.ticketType)}</td>
+            <td>${statusLabel(p)}</td>
+            <td>${escapeHtml(p.statusNote || '—')}</td>
+            <td>${p.statusUpdatedAt ? escapeHtml(new Date(p.statusUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : ''}${p.statusUpdatedBy ? ' · ' + escapeHtml(p.statusUpdatedBy) : ''}</td>
+            <td>${queueActions(p, false)}</td>
+        </tr>`).join('');
+}
+
+function setText(id, value) {
+    const el = document.getElementById(id);
+    if (el) el.innerText = value;
+}
+
+// Search box and the "view only" note depend on the logged-in role.
+function applyQueueRoleUI() {
+    const searchCard = document.getElementById('queueSearchCard');
+    if (searchCard) searchCard.style.display = canControlQueue() ? '' : 'none';
+    const callNextCard = document.getElementById('callNextCard');
+    if (callNextCard) callNextCard.style.display = canControlQueue() ? '' : 'none';
+    setText('queueRoleNote', currentUser && !canControlQueue()
+        ? 'View only - the receptionist calls and updates patients.' : '');
+}
+
+// Public display: each lane shows its own "now serving" and next 5 tickets.
+function renderMonitor(data, stats) {
+    const fill = (id, list) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const next = list.filter(p => p.status === 'WAITING').slice(0, 5);
+        el.innerHTML = next.length ? next.map(p => `<li>${escapeHtml(p.queueNum)}</li>`).join('') : '<li>--</li>';
+    };
+    if (data) {
+        fill('monitorUpcomingWalkIn', data.walkIn || []);
+        fill('monitorUpcomingOnline', data.online || []);
+    }
+    if (stats) {
+        setText('monitorServingWalkIn', stats.walkIn ? stats.walkIn.nowServing : '--');
+        setText('monitorServingOnline', stats.online ? stats.online.nowServing : '--');
+        setText('laneWalkInServing', stats.walkIn ? stats.walkIn.nowServing : '--');
+        setText('laneOnlineServing', stats.online ? stats.online.nowServing : '--');
+    }
+}
+
+// MYSQL INTEGRATION: pulls the current queue straight from the database,
+// so every terminal/PC (and the display monitor) sees the same lists.
 async function updateQueueUI() {
     const walkInBody = document.getElementById('walkInTableBody');
     const onlineBody = document.getElementById('onlineTableBody');
+    const closedBody = document.getElementById('closedTableBody');
     if (!walkInBody || !onlineBody) return;
+    applyQueueRoleUI();
 
     try {
         const res = await fetch(`${QUEUE_API}?date=${currentViewingDate}`);
         if (!res.ok) throw new Error("Failed to load queue");
         const data = await res.json();
-        renderQueueRows(walkInBody, data.walkIn || []);
-        renderQueueRows(onlineBody, data.online || [], true);
-        syncUpcomingToStorage(); // keeps the display-board "upcoming" list in sync (same-browser)
+        const walkIn = data.walkIn || [];
+        const online = data.online || [];
+        const closed = data.closed || [];
+        renderWalkInRows(walkInBody, walkIn);
+        renderOnlineRows(onlineBody, online);
+        if (closedBody) renderClosedRows(closedBody, closed);
+        setText('laneWalkInCount', walkIn.length);
+        setText('laneOnlineCount', online.filter(p => p.status === 'WAITING').length);
+        setText('laneOnlineBooked', online.filter(p => p.status === 'CONFIRMED').length);
+        setText('laneOnlineToConfirm', online.filter(p => p.status === 'PENDING').length);
+        setText('laneClosedCount', closed.length);
+        renderMonitor(data, null);
+        if (canControlQueue()) updateCallNextPreview();
     } catch (err) {
         console.error(err);
-        walkInBody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:20px; color:#c0392b;">Could not reach the server.</td></tr>`;
+        walkInBody.innerHTML = `<tr><td colspan="6" class="queue-empty" style="color:#c0392b;">Could not reach the server.</td></tr>`;
         onlineBody.innerHTML = "";
     }
 }
 
-// MYSQL INTEGRATION: marks the ticket SERVED in the database (was: mutate
-// a localStorage array). The row is removed once the server confirms it,
-// so a failed request no longer leaves the UI out of sync with the DB.
-async function callPatient(queueNum) {
+const QUEUE_ACTION_TEXT = {
+    call: null,
+    confirm: n => `Confirm online request ${n}? It becomes a booking; check the patient in when they arrive.`,
+    decline: n => `Decline online request ${n}? It will not be queued.`,
+    checkin: n => `Check in ${n}? The patient is here and joins the online lane.`,
+    noshow: n => `Mark ${n} as NO-SHOW? They leave the line. You can re-queue them today if they come back.`,
+    cancel: n => `Cancel ${n}? They leave the line. You can re-queue them today if they come back.`,
+    restore: n => `Put ${n} back in line? Use this when the patient has arrived.`
+};
+const NEEDS_REASON = ['decline', 'noshow', 'cancel'];
+
+// One entry point for every status change. The server re-checks that the
+// change is allowed, so a stale screen can't call or close a ticket twice.
+async function queueAction(op, queueNum, date) {
+    if (!(op in QUEUE_ACTION_TEXT)) return;
+    const ask = QUEUE_ACTION_TEXT[op];
+    let body;
+    if (ask) {
+        if (NEEDS_REASON.includes(op)) {
+            const reason = prompt(ask(queueNum) + "\n\nReason (optional):", "");
+            if (reason === null) return; // pressed Cancel
+            body = JSON.stringify({ reason: reason.trim() || null });
+        } else if (!confirm(ask(queueNum))) {
+            return;
+        }
+    }
     try {
-        const res = await fetch(`${QUEUE_API}/call/${encodeURIComponent(queueNum)}?date=${currentViewingDate}`, { method: 'POST' });
-        if (!res.ok) throw new Error("Failed to call patient");
-
-        // Kept for the same-browser display-board tab; a polling refresh
-        // (see setInterval below) covers other PCs/monitors too.
-        localStorage.setItem('quickmend_serving_now', queueNum);
-        localStorage.setItem('quickmend_trigger', Date.now());
-        const monitorServing = document.getElementById('monitorServingNumber');
-        if (monitorServing) monitorServing.innerText = queueNum;
-
-        await updateQueueUI();
-        await updateDashboardStats();
+        const res = await fetch(`${QUEUE_API}/${op}/${encodeURIComponent(queueNum)}?date=${encodeURIComponent(date || currentViewingDate)}`, {
+            method: 'POST',
+            headers: body ? { 'Content-Type': 'application/json' } : undefined,
+            body
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            alert(err.error || "Could not update the ticket. Please try again.");
+        }
     } catch (err) {
         console.error(err);
-        alert("Could not reach the server - the patient was not marked as served. Please try again.");
+        alert("Could not reach the server - nothing was changed. Please try again.");
+    }
+    await updateQueueUI();
+    await updateDashboardStats();
+    if (lastQueueSearch) await runQueueSearch(lastQueueSearch);
+}
+
+// --- CALL NEXT PATIENT (both lanes) ---
+// The server picks the patient (QueueApiController.CallNext) so every PC
+// follows the same rule: a late online patient's slot goes to the next
+// person waiting instead of leaving the doctor idle.
+async function updateCallNextPreview() {
+    const el = document.getElementById('callNextPreview');
+    if (!el) return;
+    try {
+        const res = await fetch(`${QUEUE_API}/next?date=${currentViewingDate}`);
+        if (!res.ok) throw new Error('next failed');
+        const list = await res.json();
+        el.innerHTML = list.length
+            ? list.slice(0, 3).map((p, i) => `${i === 0 ? '<strong>' : ''}${escapeHtml(p.queueNum)} ${escapeHtml(p.patientName)}${i === 0 ? '</strong>' : ''} <small style="color:#64748b;">(${escapeHtml(p.reason)})</small>`).join(' &rarr; ')
+            : 'No one in line yet.';
+    } catch (err) {
+        el.innerText = '--';
+    }
+}
+
+async function callNextPatient() {
+    const out = document.getElementById('callNextResult');
+    try {
+        const res = await fetch(`${QUEUE_API}/call-next?date=${currentViewingDate}`, { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            if (out) { out.style.color = '#c0392b'; out.innerText = data.error || 'Could not call the next patient.'; }
+        } else if (out) {
+            out.style.color = '#2e7d32';
+            out.innerText = `Now serving ${data.ticket.queueNum} - ${data.ticket.patientName} (${data.reason})`;
+        }
+    } catch (err) {
+        console.error(err);
+        if (out) { out.style.color = '#c0392b'; out.innerText = 'Could not reach the server - nobody was called.'; }
+    }
+    await updateQueueUI();
+    await updateDashboardStats();
+}
+
+// Kept for older callers.
+function callPatient(queueNum) { return queueAction('call', queueNum, currentViewingDate); }
+
+// --- FIND A PATIENT (forgot / lost ticket) ---
+let lastQueueSearch = '';
+let lastSearchResults = [];
+
+async function runQueueSearch(term) {
+    const wrap = document.getElementById('queueSearchResults');
+    const body = document.getElementById('queueSearchBody');
+    const clearBtn = document.getElementById('queueSearchClear');
+    if (!wrap || !body) return;
+    lastQueueSearch = term;
+    wrap.style.display = 'block';
+    if (clearBtn) clearBtn.style.display = '';
+    body.innerHTML = `<tr><td colspan="7" class="queue-empty">Searching…</td></tr>`;
+    try {
+        const res = await fetch(`${QUEUE_API}/search?q=${encodeURIComponent(term)}`);
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+            body.innerHTML = `<tr><td colspan="7" class="queue-empty" style="color:#c0392b;">${escapeHtml((data && data.error) || 'Search failed.')}</td></tr>`;
+            return;
+        }
+        lastSearchResults = data || [];
+        if (lastSearchResults.length === 0) {
+            body.innerHTML = `<tr><td colspan="7" class="queue-empty">No tickets found for "${escapeHtml(term)}" in the last 7 days or upcoming bookings.</td></tr>`;
+            return;
+        }
+        body.innerHTML = lastSearchResults.map(p => `
+            <tr>
+                <td>${escapeHtml(formatLongDate(ticketDate(p)))}${ticketDate(p) === getTodayString() ? ' <strong>(today)</strong>' : ''}</td>
+                <td><strong>${escapeHtml(p.queueNum)}</strong></td>
+                <td>${escapeHtml(p.patientName)}</td>
+                <td>${escapeHtml(p.ticketType)}</td>
+                <td>${p.ticketType === 'Online' ? escapeHtml(formatClock(p.preferredTime) || '—') : '—'}</td>
+                <td>${statusLabel(p)}</td>
+                <td>${queueActions(p, false)}</td>
+            </tr>`).join('');
+    } catch (err) {
+        console.error(err);
+        body.innerHTML = `<tr><td colspan="7" class="queue-empty" style="color:#c0392b;">Could not reach the server.</td></tr>`;
+    }
+}
+
+function clearQueueSearch() {
+    lastQueueSearch = '';
+    lastSearchResults = [];
+    const input = document.getElementById('queueSearchInput');
+    if (input) input.value = '';
+    const wrap = document.getElementById('queueSearchResults');
+    if (wrap) wrap.style.display = 'none';
+    const clearBtn = document.getElementById('queueSearchClear');
+    if (clearBtn) clearBtn.style.display = 'none';
+}
+
+(function wireQueueSearch() {
+    const form = document.getElementById('queueSearchForm');
+    if (!form) return;
+    form.addEventListener('submit', e => {
+        e.preventDefault();
+        const term = document.getElementById('queueSearchInput').value.trim();
+        if (term.length < 2) { alert('Type at least 2 letters of the name or ticket number.'); return; }
+        runQueueSearch(term);
+    });
+    const clearBtn = document.getElementById('queueSearchClear');
+    if (clearBtn) clearBtn.addEventListener('click', clearQueueSearch);
+})();
+
+// Reprint a ticket for a patient who lost theirs. Looks in the search
+// results first, then in the queue currently on screen.
+async function reprintTicket(queueNum, date) {
+    let p = lastSearchResults.find(t => t.queueNum === queueNum && ticketDate(t) === date);
+    if (!p) {
+        try {
+            const res = await fetch(`${QUEUE_API}?date=${encodeURIComponent(date)}`);
+            const data = await res.json();
+            p = [...(data.walkIn || []), ...(data.online || [])].find(t => t.queueNum === queueNum);
+        } catch (err) { console.error(err); }
+    }
+    if (!p) { alert('Ticket not found.'); return; }
+    if (p.ticketType === 'Online') {
+        printQueueTicket(p.queueNum, 'Online', {
+            date: formatLongDate(p.preferredDate || ticketDate(p)),
+            time: formatClock(p.preferredTime),
+            confirmed: p.status !== 'PENDING'
+        });
+    } else {
+        printQueueTicket(p.queueNum, 'Walk-in');
     }
 }
 
 // --- MULTI-WINDOW SYNCHRONIZATION ---
+// Same-browser tabs refresh immediately; other PCs pick changes up from
+// the regular polling below.
 window.addEventListener('storage', (e) => {
-    // If a different browser window updates the queue
     if (e.key === 'quickmend_data_by_date' || e.key === 'quickmend_new_patient_trigger') {
         updateQueueUI();
         updateDashboardStats();
     }
-
-    if (e.key === 'quickmend_serving_now') {
-        const nextNum = e.newValue || "--";
-        const monitorServing = document.getElementById('monitorServingNumber');
-        if (monitorServing) monitorServing.innerText = nextNum;
-    }
-
-    if (e.key === 'quickmend_upcoming_list') {
-        const ticketList = e.newValue ? JSON.parse(e.newValue) : [];
-        renderMonitorUpcoming(ticketList);
-    }
 });
-
-function checkEmptyQueue() {
-    const walkInBody = document.getElementById('walkInTableBody');
-    const onlineBody = document.getElementById('onlineTableBody');
-    if (walkInBody && walkInBody.rows.length === 0) walkInBody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">No walk-in patients.</td></tr>`;
-    if (onlineBody && onlineBody.rows.length === 0) onlineBody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">No online patients.</td></tr>`;
-}
 
 // --- PATIENT FORM SUBMISSIONS (KIOSK) ---
 
@@ -887,8 +1159,25 @@ async function updateDashboardStats() {
         pendingQueue = stats.pending;
         if (totalEl) totalEl.innerText = totalPatients;
         if (pendingEl) pendingEl.innerText = pendingQueue;
-        const monitorServing = document.getElementById('monitorServingNumber');
-        if (monitorServing && stats.nowServing) monitorServing.innerText = stats.nowServing;
+        const avgEl = document.getElementById('count-avgwait');
+        if (avgEl) avgEl.innerText = stats.avgWaitMinutes == null ? '--' : `${stats.avgWaitMinutes} min`;
+        const avgNote = document.getElementById('count-avgwait-note');
+        if (avgNote) avgNote.innerText = stats.servedCount
+            ? `${stats.servedCount} walk-in${stats.servedCount === 1 ? '' : 's'} served today`
+            : 'No walk-ins served yet today';
+        const confirmEl = document.getElementById('count-toconfirm');
+        if (confirmEl) confirmEl.innerText = stats.awaitingConfirmation
+            ? `${stats.awaitingConfirmation} online request${stats.awaitingConfirmation === 1 ? '' : 's'} to confirm`
+            : '';
+        const breakdown = document.getElementById('count-breakdown');
+        if (breakdown && stats.walkIn && stats.online) {
+            const parts = [`${stats.walkIn.waiting + stats.walkIn.served} walk-in`,
+                `${stats.online.arrived + stats.online.served} online arrived`];
+            if (stats.noShow) parts.push(`${stats.noShow} no-show`);
+            if (stats.cancelled) parts.push(`${stats.cancelled} cancelled`);
+            breakdown.innerText = parts.join(' · ');
+        }
+        renderMonitor(null, stats);
     } catch (err) {
         console.error(err);
     }
@@ -908,7 +1197,7 @@ function closeQueueModal() {
     latestAppointmentRequest = null;
     showWelcome();
 }
-// callPatient() now marks a ticket SERVED directly in the database and
+// queueAction('call') now marks a ticket SERVED directly in the database and
 // refreshes stats itself, so this no longer needs to track a local counter.
 function completePatientConsultation() { updateDashboardStats(); }
 

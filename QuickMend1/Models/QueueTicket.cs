@@ -9,11 +9,16 @@ namespace QuickMend1.Models
         public string TicketType { get; set; } = "";       // "Walk-in" or "Online"
         public string PatientName { get; set; } = "";
         public string PatientCategory { get; set; } = "Regular"; // Regular / Senior Citizen / PWD / Pregnant
-        public string Status { get; set; } = "WAITING";    // WAITING or SERVED
+        public string Status { get; set; } = "WAITING";    // PENDING, CONFIRMED, WAITING, SERVED, NO_SHOW, CANCELLED or DECLINED
         public DateTime ServiceDate { get; set; }
         public DateTime? PreferredDate { get; set; }
         public TimeSpan? PreferredTime { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime? ServedAt { get; set; }
+
+        // Who last changed the status, when, and why (e.g. cancel reason).
+        public DateTime? StatusUpdatedAt { get; set; }
+        public string? StatusUpdatedBy { get; set; }
+        public string? StatusNote { get; set; }
     }
 }

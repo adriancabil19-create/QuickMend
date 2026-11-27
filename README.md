@@ -25,11 +25,11 @@ QuickMend/
 1. Install the .NET 10 SDK.
 2. Start MySQL/MariaDB on port `3306`.
 3. Import `database/quickmend_schema.sql`.
-4. If there are no staff users yet, set a one-time bootstrap administrator password (at least 12 characters):
+4. If there are no staff users yet, set a one-time bootstrap administrator password (at least 8 characters, letters and numbers only):
 
 ```powershell
 $env:InitialAdmin__Username = "admin"
-$env:InitialAdmin__Password = "use-a-unique-password-of-at-least-12-characters"
+$env:InitialAdmin__Password = "UseYourOwnPassword2026"
 dotnet run --project .\QuickMend1\QuickMend1.csproj
 ```
 
@@ -43,7 +43,7 @@ For hosted environments:
 ```text
 ConnectionStrings__QuickMend=<provider connection string>
 InitialAdmin__Username=<first administrator username>
-InitialAdmin__Password=<unique password of at least 12 characters>
+InitialAdmin__Password=<at least 8 letters/numbers>
 ```
 
 Use a least-privilege database account. Production startup rejects a blank
@@ -62,6 +62,35 @@ schema upgrades.
 
 Configure actual appointment capacity and confirmation operations with the
 clinic before presenting the request as a guaranteed booking.
+
+## Queue workflow
+
+Walk-in and online are separate lanes with their own numbers (`W-01`, `ON-01`),
+lists and "now serving" on the display.
+
+| Lane | Status flow |
+|---|---|
+| Walk-in | In line → Served, or No-show / Cancelled |
+| Online | To confirm → Booked (or Declined) → Checked in on arrival → Served, or No-show / Cancelled |
+
+A no-show or cancelled patient who comes back can be **re-queued** the same day.
+Every change stores who made it, when, and the reason.
+
+**CALL NEXT PATIENT** chooses across both lanes:
+
+1. Patients whose turn has come, before early arrivals for a later booking.
+2. Senior Citizen / PWD / Pregnant first.
+3. Then the earliest time in line. An online patient who checks in within
+   30 minutes of their booked time keeps that time; a later arrival lines up by
+   check-in time. A late patient's slot therefore goes to whoever is waiting.
+
+Staff can still press **CALL** on a specific row to serve out of order.
+**Find patient** searches by family name, first name or ticket number (last 7
+days and upcoming bookings) and can check in or reprint a lost ticket.
+Nurses and doctors see the queue read-only.
+
+The Docker image sets `TZ=Asia/Manila` so "today" and ticket times follow
+Philippine time on hosts that run in UTC (such as Railway).
 
 ## Railway deployment (demo)
 
@@ -96,7 +125,7 @@ For a demo deployment:
    enable this when the app is reachable through Railway's trusted ingress;
    do not expose the container directly.
 5. Configure `InitialAdmin__Username` and a unique
-   `InitialAdmin__Password` of at least 12 characters for the first start.
+   `InitialAdmin__Password` of at least 8 letters/numbers for the first start.
    Remove `InitialAdmin__Password` and its `INITIAL_ADMIN_PASSWORD` source
    variable once the first admin has been created.
 6. Add a public domain to the **app service only**. Keep the database private.

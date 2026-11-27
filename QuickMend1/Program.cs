@@ -124,7 +124,10 @@ using (var scope = app.Services.CreateScope())
         (Table: "patient_records", Column: "form_data", Definition: "LONGTEXT NULL"),
         (Table: "patient_records", Column: "is_deleted", Definition: "TINYINT(1) NOT NULL DEFAULT 0"),
         (Table: "patient_records", Column: "deleted_at", Definition: "DATETIME NULL"),
-        (Table: "patient_records", Column: "deleted_by", Definition: "VARCHAR(50) NULL")
+        (Table: "patient_records", Column: "deleted_by", Definition: "VARCHAR(50) NULL"),
+        (Table: "queue_tickets", Column: "status_updated_at", Definition: "DATETIME NULL"),
+        (Table: "queue_tickets", Column: "status_updated_by", Definition: "VARCHAR(50) NULL"),
+        (Table: "queue_tickets", Column: "status_note", Definition: "VARCHAR(255) NULL")
     };
 
     var conn = db.Database.GetDbConnection();
@@ -151,15 +154,30 @@ using (var scope = app.Services.CreateScope())
             Console.WriteLine($"Added {column.Table}.{column.Column}.");
         }
     }
+
+    // Older databases stored queue status as ENUM('WAITING','SERVED').
+    // Widen it to text for the PENDING/CONFIRMED/NO_SHOW/CANCELLED/DECLINED statuses.
+    // Existing values are kept as they are.
+    using (var statusType = conn.CreateCommand())
+    {
+        statusType.CommandText = "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'queue_tickets' AND COLUMN_NAME = 'status'";
+        if (string.Equals(await statusType.ExecuteScalarAsync() as string, "enum", StringComparison.OrdinalIgnoreCase))
+        {
+            using var widen = conn.CreateCommand();
+            widen.CommandText = "ALTER TABLE `queue_tickets` MODIFY COLUMN `status` VARCHAR(16) NOT NULL DEFAULT 'WAITING'";
+            await widen.ExecuteNonQueryAsync();
+            Console.WriteLine("Widened queue_tickets.status to VARCHAR(16).");
+        }
+    }
     await conn.CloseAsync();
 
     if (!await db.StaffUsers.AnyAsync())
     {
         var username = builder.Configuration["InitialAdmin:Username"];
         var password = builder.Configuration["InitialAdmin:Password"];
-        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password) || password.Length < 12)
+        if (string.IsNullOrWhiteSpace(username) || !QuickMend1.Controllers.AuthApiController.IsValidPassword(password))
             throw new InvalidOperationException(
-                "No staff account exists. Set InitialAdmin:Username and InitialAdmin:Password (at least 12 characters) once, then remove those bootstrap settings.");
+                "No staff account exists. Set InitialAdmin:Username and InitialAdmin:Password (at least 8 letters/numbers only) once, then remove those bootstrap settings.");
 
         var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<StaffUser>();
         var admin = new StaffUser
