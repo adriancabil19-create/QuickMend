@@ -51,6 +51,28 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+    // Anonymous online visit requests: a few per device, so a script
+    // cannot bury the real requests. Signed-in staff and kiosks are
+    // limited per account instead, generously.
+    options.AddPolicy("register", context =>
+    {
+        var user = context.User.Identity?.IsAuthenticated == true ? context.User.Identity.Name : null;
+        return user != null
+            ? RateLimitPartition.GetFixedWindowLimiter("user:" + user, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            })
+            : RateLimitPartition.GetFixedWindowLimiter("ip:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown"), _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(10),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
 });
 
 // --- Authentication ---
@@ -58,6 +80,11 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     .AddCookie(options =>
     {
         options.Cookie.Name = "QuickMendAuth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
         options.ExpireTimeSpan = TimeSpan.FromDays(36500);
         options.SlidingExpiration = false;
         options.Events.OnRedirectToLogin = context =>
@@ -74,11 +101,15 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         {
             var username = context.Principal?.Identity?.Name;
             var role = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
+            var stamp = context.Principal?.FindFirst(QuickMend1.Controllers.AuthApiController.StampClaim)?.Value;
             var db = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
             var user = await db.StaffUsers.AsNoTracking()
                 .SingleOrDefaultAsync(staff => staff.Username == username);
 
-            if (user == null || !user.IsActive || user.Role != role)
+            // A password reset changes the stamp, which signs out every
+            // session that was opened with the old password.
+            if (user == null || !user.IsActive || user.Role != role ||
+                !string.Equals(user.SecurityStamp ?? "", stamp ?? "", StringComparison.Ordinal))
             {
                 context.RejectPrincipal();
                 await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -86,6 +117,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         };
     });
 builder.Services.AddAuthorization();
+builder.Services.AddHostedService<QuickMend1.Services.QueueHousekeeping>();
 
 var app = builder.Build();
 
@@ -96,11 +128,25 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+// Basic hardening headers: the staff portal must not be framed by another
+// site (clickjacking), and browsers must not guess content types.
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers["X-Frame-Options"] = "SAMEORIGIN";
+    headers["X-Content-Type-Options"] = "nosniff";
+    headers["Referrer-Policy"] = "same-origin";
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    await next();
+});
 app.UseStaticFiles();
 app.UseRouting();
-app.UseRateLimiter();
 
 app.UseAuthentication();
+// After authentication, so the "register" limit can tell a signed-in kiosk
+// (limited per account) from an anonymous device (limited per IP).
+app.UseRateLimiter();
 app.UseAuthorization();
 
 // Initialize empty databases from the EF model. Existing databases are kept
@@ -118,6 +164,39 @@ using (var scope = app.Services.CreateScope())
             PRIMARY KEY (`service_date`, `ticket_type`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         """);
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `queue_ticket_events` (
+            `id` BIGINT NOT NULL AUTO_INCREMENT,
+            `ticket_id` INT NOT NULL,
+            `queue_num` VARCHAR(10) NOT NULL,
+            `service_date` DATE NOT NULL,
+            `action` VARCHAR(32) NOT NULL,
+            `from_status` VARCHAR(16) NULL,
+            `to_status` VARCHAR(16) NULL,
+            `old_time` TIME NULL,
+            `new_time` TIME NULL,
+            `note` VARCHAR(255) NULL,
+            `by_user` VARCHAR(50) NULL,
+            `at` DATETIME NOT NULL,
+            PRIMARY KEY (`id`),
+            KEY `ix_queue_ticket_events_ticket` (`ticket_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `patient_record_audit` (
+            `id` BIGINT NOT NULL AUTO_INCREMENT,
+            `record_id` INT NOT NULL,
+            `action` VARCHAR(16) NOT NULL,
+            `by_user` VARCHAR(50) NULL,
+            `at` DATETIME NOT NULL,
+            `reason` VARCHAR(255) NULL,
+            `before_json` LONGTEXT NULL,
+            PRIMARY KEY (`id`),
+            KEY `ix_patient_record_audit_record` (`record_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
 
     var requiredColumns = new[]
     {
@@ -128,7 +207,13 @@ using (var scope = app.Services.CreateScope())
         (Table: "queue_tickets", Column: "status_updated_at", Definition: "DATETIME NULL"),
         (Table: "queue_tickets", Column: "status_updated_by", Definition: "VARCHAR(50) NULL"),
         (Table: "queue_tickets", Column: "status_note", Definition: "VARCHAR(255) NULL"),
-        (Table: "queue_tickets", Column: "scheduled_time", Definition: "TIME NULL")
+        (Table: "queue_tickets", Column: "scheduled_time", Definition: "TIME NULL"),
+        (Table: "queue_tickets", Column: "queued_at", Definition: "DATETIME NULL"),
+        (Table: "queue_tickets", Column: "priority_verified", Definition: "TINYINT(1) NOT NULL DEFAULT 0"),
+        (Table: "queue_tickets", Column: "priority_verified_by", Definition: "VARCHAR(50) NULL"),
+        (Table: "patient_records", Column: "deleted_reason", Definition: "VARCHAR(255) NULL"),
+        (Table: "patient_records", Column: "updated_by", Definition: "VARCHAR(50) NULL"),
+        (Table: "staff_users", Column: "security_stamp", Definition: "VARCHAR(64) NULL")
     };
 
     var conn = db.Database.GetDbConnection();
@@ -170,6 +255,20 @@ using (var scope = app.Services.CreateScope())
             Console.WriteLine("Widened queue_tickets.status to VARCHAR(16).");
         }
     }
+
+    // Databases created from quickmend_schema.sql stored role as an ENUM
+    // without the Kiosk role. Widen it to text; existing roles are kept.
+    using (var roleType = conn.CreateCommand())
+    {
+        roleType.CommandText = "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'staff_users' AND COLUMN_NAME = 'role'";
+        if (string.Equals(await roleType.ExecuteScalarAsync() as string, "enum", StringComparison.OrdinalIgnoreCase))
+        {
+            using var widen = conn.CreateCommand();
+            widen.CommandText = "ALTER TABLE `staff_users` MODIFY COLUMN `role` VARCHAR(20) NOT NULL";
+            await widen.ExecuteNonQueryAsync();
+            Console.WriteLine("Widened staff_users.role to VARCHAR(20).");
+        }
+    }
     await conn.CloseAsync();
 
     if (!await db.StaffUsers.AnyAsync())
@@ -178,7 +277,7 @@ using (var scope = app.Services.CreateScope())
         var password = builder.Configuration["InitialAdmin:Password"];
         if (string.IsNullOrWhiteSpace(username) || !QuickMend1.Controllers.AuthApiController.IsValidPassword(password))
             throw new InvalidOperationException(
-                "No staff account exists. Set InitialAdmin:Username and InitialAdmin:Password (at least 8 letters/numbers only) once, then remove those bootstrap settings.");
+                "No staff account exists. Set InitialAdmin:Username and InitialAdmin:Password once, then remove those bootstrap settings. " + QuickMend1.Controllers.AuthApiController.PasswordRule);
 
         var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<StaffUser>();
         var admin = new StaffUser
@@ -187,7 +286,8 @@ using (var scope = app.Services.CreateScope())
             FullName = "Administrator",
             Role = "Admin",
             IsActive = true,
-            CreatedAt = DateTime.Now
+            CreatedAt = DateTime.Now,
+            SecurityStamp = Guid.NewGuid().ToString("N")
         };
         admin.PasswordHash = hasher.HashPassword(admin, password);
         db.StaffUsers.Add(admin);

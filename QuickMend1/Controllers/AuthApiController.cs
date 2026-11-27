@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using QuickMend1.Data;
 using QuickMend1.Models;
 using System.Security.Claims;
+using System.Collections.Concurrent;
 using System.Data;
 
 namespace QuickMend1.Controllers
@@ -18,15 +19,40 @@ namespace QuickMend1.Controllers
     {
         private readonly ApplicationDbContext _db;
         private static readonly PasswordHasher<StaffUser> Hasher = new();
-        public static readonly string[] ValidRoles = { "Admin", "Receptionist", "Nurse", "Doctor" };
-        public const int MinPasswordLength = 8;
-        public const string PasswordRule = "Password must be at least 8 characters and use letters and numbers only.";
+        // Kiosk: the clinic's self-registration PC/tablet. It can only create
+        // walk-in tickets, which is what proves the patient is physically here.
+        public static readonly string[] ValidRoles = { "Admin", "Receptionist", "Nurse", "Doctor", "Kiosk" };
+        public const int MinPasswordLength = 10;
+        public const int MaxPasswordLength = 128;
+        public const string PasswordRule = "Password must be 10 to 128 characters. Letters, numbers, spaces and symbols are all allowed.";
+        public const string StampClaim = "qm:stamp";
 
-        // Shared password rule: letters (A-Z, a-z) and digits only, minimum length.
+        // Shared password rule: length only, any printable characters.
         public static bool IsValidPassword([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? password) =>
             !string.IsNullOrEmpty(password) &&
             password.Length >= MinPasswordLength &&
-            password.All(char.IsAsciiLetterOrDigit);
+            password.Length <= MaxPasswordLength &&
+            !password.Any(char.IsControl);
+
+        private static string NewStamp() => Guid.NewGuid().ToString("N");
+
+        // Verifying against this when the username does not exist makes a
+        // wrong username take as long as a wrong password, so response
+        // timing does not reveal which usernames exist.
+        private static readonly string DummyHash = Hasher.HashPassword(new StaffUser(), "not-a-real-password-" + Guid.NewGuid());
+
+        // Per-account lockout on top of the per-IP rate limit: 10 failures
+        // within 15 minutes lock that username for 15 minutes.
+        private const int MaxFailures = 10;
+        private static readonly TimeSpan FailureWindow = TimeSpan.FromMinutes(15);
+        private static readonly ConcurrentDictionary<string, (int Count, DateTime First)> Failures = new(StringComparer.OrdinalIgnoreCase);
+
+        private static bool IsLockedOut(string username) =>
+            Failures.TryGetValue(username, out var f) && f.Count >= MaxFailures && DateTime.UtcNow - f.First < FailureWindow;
+
+        private static void RecordFailure(string username) =>
+            Failures.AddOrUpdate(username, _ => (1, DateTime.UtcNow),
+                (_, f) => DateTime.UtcNow - f.First >= FailureWindow ? (1, DateTime.UtcNow) : (f.Count + 1, f.First));
 
         public AuthApiController(ApplicationDbContext db)
         {
@@ -43,23 +69,40 @@ namespace QuickMend1.Controllers
         [EnableRateLimiting("login")]
         public async Task<IActionResult> Login([FromBody] LoginRequest req)
         {
+            var username = (req.Username ?? "").Trim();
+            if (username.Length == 0 || username.Length > 50 || string.IsNullOrEmpty(req.Password) || req.Password.Length > MaxPasswordLength)
+                return Unauthorized(new { error = "Invalid username or password." });
+            if (IsLockedOut(username))
+                return StatusCode(StatusCodes.Status429TooManyRequests,
+                    new { error = "Too many failed sign-ins for this account. Wait 15 minutes, or ask an administrator to reset the password." });
+
             var user = await _db.StaffUsers
-                .FirstOrDefaultAsync(u => u.Username == req.Username && u.IsActive);
+                .FirstOrDefaultAsync(u => u.Username == username && u.IsActive);
 
-            // Same generic error either way - don't reveal whether the
+            // Same generic error and the same hashing work either way, so
+            // neither the message nor the timing reveals whether the
             // username exists.
-            if (user == null)
+            var verify = Hasher.VerifyHashedPassword(user ?? new StaffUser(), user?.PasswordHash ?? DummyHash, req.Password);
+            if (user == null || verify == PasswordVerificationResult.Failed)
+            {
+                RecordFailure(username);
                 return Unauthorized(new { error = "Invalid username or password." });
+            }
+            Failures.TryRemove(username, out _);
 
-            var verify = Hasher.VerifyHashedPassword(user, user.PasswordHash, req.Password);
-            if (verify == PasswordVerificationResult.Failed)
-                return Unauthorized(new { error = "Invalid username or password." });
+            if (string.IsNullOrEmpty(user.SecurityStamp) || verify == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                if (string.IsNullOrEmpty(user.SecurityStamp)) user.SecurityStamp = NewStamp();
+                if (verify == PasswordVerificationResult.SuccessRehashNeeded) user.PasswordHash = Hasher.HashPassword(user, req.Password);
+                await _db.SaveChangesAsync();
+            }
 
             var claims = new List<Claim>
             {
                 new Claim(ClaimTypes.Name, user.Username),
                 new Claim(ClaimTypes.Role, user.Role),
-                new Claim("FullName", user.FullName ?? user.Username)
+                new Claim("FullName", user.FullName ?? user.Username),
+                new Claim(StampClaim, user.SecurityStamp ?? "")
             };
             var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
             await HttpContext.SignInAsync(
@@ -110,8 +153,14 @@ namespace QuickMend1.Controllers
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> CreateUser([FromBody] CreateUserRequest req)
         {
+            req.Username = (req.Username ?? "").Trim();
+            req.FullName = string.IsNullOrWhiteSpace(req.FullName) ? null : req.FullName.Trim();
             if (string.IsNullOrWhiteSpace(req.Username) || string.IsNullOrWhiteSpace(req.Password))
                 return BadRequest(new { error = "Username and password are required." });
+            if (req.Username.Length > 50 || !req.Username.All(c => char.IsAsciiLetterOrDigit(c) || c == '.' || c == '_' || c == '-'))
+                return BadRequest(new { error = "Username must be up to 50 letters, numbers, dots, dashes or underscores." });
+            if (req.FullName is { Length: > 100 })
+                return BadRequest(new { error = "Full name must be 100 characters or fewer." });
             if (!IsValidPassword(req.Password))
                 return BadRequest(new { error = PasswordRule });
             if (!ValidRoles.Contains(req.Role))
@@ -125,7 +174,8 @@ namespace QuickMend1.Controllers
                 FullName = req.FullName,
                 Role = req.Role,
                 IsActive = true,
-                CreatedAt = DateTime.Now
+                CreatedAt = DateTime.Now,
+                SecurityStamp = NewStamp()
             };
             user.PasswordHash = Hasher.HashPassword(user, req.Password);
 
@@ -204,7 +254,10 @@ namespace QuickMend1.Controllers
                 return BadRequest(new { error = PasswordRule });
 
             user.PasswordHash = Hasher.HashPassword(user, req.NewPassword);
+            // New stamp: every session opened with the old password ends.
+            user.SecurityStamp = NewStamp();
             await _db.SaveChangesAsync();
+            Failures.TryRemove(user.Username, out _);
             return Ok();
         }
 

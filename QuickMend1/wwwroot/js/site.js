@@ -1,9 +1,9 @@
 ﻿// --- GLOBAL DATA STORAGE ---
-// Patient records (case investigation / pedia / child health forms) still
-// live in localStorage for now - only the queue itself has moved to MySQL.
-// A follow-up pass can migrate those the same way if you want everything
-// server-side.
-let patientFormDataByDate = JSON.parse(localStorage.getItem('quickmend_data_by_date')) || {};
+// Patient records live in MySQL; this is only an in-memory cache of the
+// days being viewed. Older versions kept a copy in localStorage, which left
+// patient details on shared reception PCs - remove any leftover copy.
+try { localStorage.removeItem('quickmend_data_by_date'); } catch (err) { /* storage unavailable */ }
+let patientFormDataByDate = {};
 
 // MYSQL INTEGRATION: ticket numbers, WAITING/SERVED status, and the
 // total/pending counts are now owned entirely by the database (see
@@ -30,11 +30,49 @@ window.fetch = async function (...args) {
     const dashboardVisible = dashboardEl && dashboardEl.style.display !== 'none';
     if (res.status === 401 && dashboardVisible) {
         currentUser = null;
-        alert("Your session is no longer valid. Please log in again.");
-        showWelcome();
+        notify("You were signed out (the password may have been changed or the account turned off). Please sign in again.", 'error');
+        showAdminLogin();
     }
     return res;
 };
+
+// Prevents a double click / double tap from sending the same request twice
+// (e.g. two tickets, or calling two patients). The button is disabled and
+// shows `busyText` until the action finishes.
+async function withBusy(button, busyText, action) {
+    if (button && button.dataset.busy === '1') return;
+    const label = button ? button.innerHTML : '';
+    if (button) {
+        button.dataset.busy = '1';
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+        if (busyText) button.textContent = busyText;
+    }
+    try { return await action(); }
+    finally {
+        if (button) {
+            button.dataset.busy = '';
+            button.disabled = false;
+            button.removeAttribute('aria-busy');
+            button.innerHTML = label;
+        }
+    }
+}
+
+// Writes a table body only when its content actually changed, so the
+// 5-second refresh does not wipe keyboard focus or move rows under the
+// pointer when nothing is different.
+function setRows(tbody, html) {
+    if (!tbody || tbody.dataset.rendered === html) return;
+    const focusedId = document.activeElement && tbody.contains(document.activeElement)
+        ? document.activeElement.dataset.focusKey : null;
+    tbody.innerHTML = html;
+    tbody.dataset.rendered = html;
+    if (focusedId) {
+        const again = tbody.querySelector(`[data-focus-key="${CSS.escape(focusedId)}"]`);
+        if (again) again.focus();
+    }
+}
 let totalPatients = 0;
 let pendingQueue = 0;
 
@@ -70,9 +108,8 @@ let appointmentOverviewStartDate = getTodayString();
 let lastQueueSnapshot = null;
 let lastCallOrderSnapshot = null;
 
-function persistData() {
-    localStorage.setItem('quickmend_data_by_date', JSON.stringify(patientFormDataByDate));
-}
+// Patient data is never written to browser storage (shared clinic PCs).
+function persistData() { }
 
 // --- FULL DATA RESET ON RUN ---
 function resetAllData() {
@@ -88,7 +125,7 @@ function resetAllData() {
         'quickmend_serving_now', 'quickmend_trigger',
         'quickmend_list_trigger'].forEach(k => localStorage.removeItem(k));
     patientFormDataByDate = {};
-    totalPatients = 0;
+    totalPatients = 0; // in-memory only; nothing is stored in the browser
     pendingQueue = 0;
 
     updateDashboardStats();
@@ -186,13 +223,51 @@ function hideAll() {
     document.getElementById('dashboardState').style.display = 'none';
 }
 
-function showWelcome() { hideAll(); document.getElementById('portalWrapper').style.display = 'flex'; document.getElementById('welcomeState').style.display = 'block'; }
-function showChoices() { hideAll(); document.getElementById('portalWrapper').style.display = 'flex'; document.getElementById('choiceState').style.display = 'block'; }
+// The patient's first screen is the choice itself (no extra "Enter" step).
+function showWelcome() { showChoices(); }
+function showChoices() {
+    hideAll();
+    document.getElementById('portalWrapper').style.display = 'flex';
+    document.getElementById('choiceState').style.display = 'block';
+    applyKioskUI();
+}
+
+// Walk-in tickets prove the patient is at the clinic, so they can only be
+// created on the clinic's signed-in kiosk (or by the receptionist). On any
+// other device, "I'm at the clinic" explains where the kiosk is instead.
+function isKiosk() { return !!currentUser && currentUser.role === 'Kiosk'; }
+
+function applyKioskUI() {
+    document.body.classList.toggle('kiosk-mode', isKiosk());
+    const note = document.getElementById('walkInKioskNote');
+    if (note) note.hidden = true;
+    const exit = document.getElementById('kioskExit');
+    if (exit) exit.hidden = !isKiosk();
+    const staffLink = document.getElementById('staffAccess');
+    if (staffLink) staffLink.hidden = isKiosk();
+}
+
 function showWalkInForm() {
+    if (!isKiosk() && !canControlQueue()) {
+        const note = document.getElementById('walkInKioskNote');
+        if (note) { note.hidden = false; note.focus(); }
+        return;
+    }
     hideAll();
     document.getElementById('portalWrapper').style.display = 'flex';
     document.getElementById('walkInFormState').style.display = 'block';
     document.getElementById('walkInLastName').focus({ preventScroll: true });
+}
+
+async function exitKioskMode() {
+    const ok = await askConfirm({
+        title: 'Turn off kiosk mode?',
+        message: 'Patients will not be able to take walk-in tickets on this device until a staff member signs the kiosk in again.',
+        confirmLabel: 'Turn off kiosk',
+        danger: true
+    });
+    if (!ok) return;
+    await logout();
 }
 function showOnlineForm() {
     hideAll();
@@ -228,7 +303,10 @@ function applyRoleVisibility(role) {
 }
 
 function showDashboard() {
+    // The kiosk account has no dashboard: it is the patient screen.
+    if (isKiosk()) { showChoices(); return; }
     hideAll();
+    setText('dashHeaderDate', new Date().toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }));
     document.getElementById('dashboardState').style.display = 'flex';
     if (currentUser) {
         applyRoleVisibility(currentUser.role);
@@ -242,6 +320,7 @@ function showDashboard() {
     // can't see.
     const landingTab = (currentUser && currentUser.role === 'Receptionist') ? 'queue' : 'overview';
     switchTab(landingTab);
+    resetIdleTimer();
 }
 
 async function logout() {
@@ -250,13 +329,76 @@ async function logout() {
     showWelcome();
 }
 
+// --- Idle screen lock (staff) ---
+// Sessions do not expire, so an unattended reception PC locks itself after
+// 15 minutes without input. Unlocking needs the same account's password;
+// "Sign out" ends the session. The kiosk account never locks.
+const IDLE_LOCK_MS = 15 * 60 * 1000;
+let idleTimer = null;
+let screenLocked = false;
+
+function resetIdleTimer() {
+    clearTimeout(idleTimer);
+    if (!currentUser || isKiosk() || screenLocked) return;
+    idleTimer = setTimeout(lockScreen, IDLE_LOCK_MS);
+}
+['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(evt =>
+    document.addEventListener(evt, () => { if (!screenLocked) resetIdleTimer(); resetKioskTimer(); }, { passive: true, capture: true }));
+
+// On the shared kiosk, a half-filled form (or a ticket left on screen) is
+// cleared after 2 minutes without a touch, so the next patient never sees
+// the previous patient's details.
+const KIOSK_RESET_MS = 2 * 60 * 1000;
+let kioskTimer = null;
+function resetKioskTimer() {
+    clearTimeout(kioskTimer);
+    if (!isKiosk()) return;
+    kioskTimer = setTimeout(() => {
+        if (!isKiosk()) return;
+        ['registrationForm', 'onlineRegistrationForm'].forEach(id => { const f = document.getElementById(id); if (f) f.reset(); });
+        ['walkInAge', 'onlineAge'].forEach(id => { const f = document.getElementById(id); if (f) f.value = ''; });
+        document.querySelectorAll('dialog[open]').forEach(d => d.close());
+        showChoices();
+    }, KIOSK_RESET_MS);
+}
+
+async function lockScreen() {
+    if (!currentUser || isKiosk() || screenLocked) return;
+    screenLocked = true;
+    document.body.classList.add('screen-locked');
+    const username = currentUser.username;
+    try {
+        while (currentUser) {
+            const result = await askConfirm({
+                title: 'Screen locked',
+                message: `This screen locked after 15 minutes without use. Enter the password for ${username} to continue.`,
+                input: { label: 'Password', type: 'password', autocomplete: 'current-password', minLength: 1, tooShort: 'Enter the password.' },
+                confirmLabel: 'Unlock',
+                cancelLabel: 'Sign out'
+            });
+            if (!result) { await logout(); return; }
+            const res = await fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password: result.value })
+            }).catch(() => null);
+            if (res && res.ok) { currentUser = await res.json(); return; }
+            const data = res ? await res.json().catch(() => ({})) : {};
+            notify(res ? (data.error || 'Wrong password.') : 'Could not reach the server.', 'error');
+        }
+    } finally {
+        screenLocked = false;
+        document.body.classList.remove('screen-locked');
+        resetIdleTimer();
+    }
+}
+
 // Checks for an existing login cookie on page load, so a refresh doesn't
 // force staff to log in again every time.
 async function checkExistingSession() {
     try {
         const res = await fetch('/api/auth/me');
-        if (res.status === 204) return;
-        if (!res.ok) return;
+        if (res.status === 204 || !res.ok) { applyKioskUI(); return; }
         currentUser = await res.json();
         showDashboard();
     } catch (err) {
@@ -276,7 +418,7 @@ async function loadUsersList() {
         const users = await res.json();
         staffUsersCache = users;
         if (users.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:20px; color:#94a3b8; font-style:italic;">No accounts yet.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--ink-3); font-style:italic;">No accounts yet.</td></tr>`;
             return;
         }
         tbody.innerHTML = users.map(u => `
@@ -284,7 +426,7 @@ async function loadUsersList() {
                 <td>${escapeHtml(u.username)}</td>
                 <td>${escapeHtml(u.fullName || '')}</td>
                 <td>${escapeHtml(u.role)}</td>
-                <td>${u.isActive ? '<span style="color:#2e7d32; font-weight:bold;">Active</span>' : '<span style="color:#c0392b;">Deactivated</span>'}</td>
+                <td>${u.isActive ? '<span style="color:var(--success); font-weight:bold;">Active</span>' : '<span style="color:var(--danger);">Deactivated</span>'}</td>
                 <td>
                     <button type="button" class="user-action-btn reset" onclick="resetUserPassword(${u.id})">Reset Password</button>
                     ${u.isActive
@@ -295,7 +437,7 @@ async function loadUsersList() {
             </tr>`).join('');
     } catch (err) {
         console.error(err);
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:20px; color:#c0392b;">Could not reach the server.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--danger);">Could not reach the server.</td></tr>`;
     }
 }
 
@@ -310,34 +452,48 @@ async function callUserApi(url, method, body) {
         });
         if (!res.ok) {
             const data = await res.json().catch(() => ({}));
-            alert(data.error || "That did not work. Please try again.");
+            notify(data.error || "That did not work. Please try again.", 'error');
             return false;
         }
         return true;
     } catch (err) {
         console.error(err);
-        alert("Could not reach the server. Please try again.");
+        notify("Could not reach the server. Nothing was changed.", 'error');
         return false;
     }
 }
 
 function findStaffUser(id) { return staffUsersCache.find(u => u.id === id); }
 
+const PASSWORD_MIN = 10; // same as AuthApiController.MinPasswordLength
+
 async function resetUserPassword(id) {
     const user = findStaffUser(id);
     if (!user) return;
-    const pw = prompt('Type a new password for "' + user.username + '" (at least 6 characters):');
-    if (pw === null) return; // cancelled
-    if (pw.length < 6) { alert("The password must be at least 6 characters."); return; }
-    if (await callUserApi(`/api/auth/users/${id}/reset-password`, 'POST', { newPassword: pw })) {
-        alert('The password for "' + user.username + '" was changed. Give them the new password.');
+    const result = await askConfirm({
+        title: `New password for ${user.username}`,
+        message: 'Anyone signed in with this account is signed out as soon as the password changes.',
+        input: { label: 'New password', type: 'password', autocomplete: 'new-password', minLength: PASSWORD_MIN,
+                 help: `At least ${PASSWORD_MIN} characters. Letters, numbers, spaces and symbols are all allowed.`,
+                 tooShort: `The password must be at least ${PASSWORD_MIN} characters.` },
+        confirmLabel: 'Change password'
+    });
+    if (!result) return;
+    if (await callUserApi(`/api/auth/users/${id}/reset-password`, 'POST', { newPassword: result.value })) {
+        notify(`Password changed for ${user.username}. Give them the new password in person.`, 'success');
     }
 }
 
 async function deactivateUser(id) {
     const user = findStaffUser(id);
-    if (!user || !confirm('Deactivate "' + user.username + '"? They will not be able to log in until you activate the account again.')) return;
-    if (await callUserApi(`/api/auth/users/${id}/deactivate`, 'POST')) await loadUsersList();
+    if (!user) return;
+    const ok = await askConfirm({
+        title: `Turn off ${user.username}?`,
+        message: 'They are signed out right away and cannot sign in until you turn the account back on. Their history is kept.',
+        confirmLabel: 'Turn off account',
+        danger: true
+    });
+    if (ok && await callUserApi(`/api/auth/users/${id}/deactivate`, 'POST')) await loadUsersList();
 }
 
 async function activateUser(id) {
@@ -346,8 +502,14 @@ async function activateUser(id) {
 
 async function removeUser(id) {
     const user = findStaffUser(id);
-    if (!user || !confirm('Remove the account "' + user.username + '" permanently? This cannot be undone.')) return;
-    if (await callUserApi(`/api/auth/users/${id}`, 'DELETE')) await loadUsersList();
+    if (!user) return;
+    const ok = await askConfirm({
+        title: `Remove ${user.username} permanently?`,
+        message: 'The account is deleted and cannot be restored. To stop someone signing in but keep the account, turn it off instead.',
+        confirmLabel: 'Remove account',
+        danger: true
+    });
+    if (ok && await callUserApi(`/api/auth/users/${id}`, 'DELETE')) await loadUsersList();
 }
 
 document.addEventListener("DOMContentLoaded", function () {
@@ -359,27 +521,38 @@ document.addEventListener("DOMContentLoaded", function () {
             const fullName = document.getElementById('newUserFullName').value;
             const password = document.getElementById('newUserPassword').value;
             const role = document.getElementById('newUserRole').value;
-            try {
-                const res = await fetch('/api/auth/users', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ username, fullName, password, role })
-                });
-                const data = await res.json();
-                if (!res.ok) { alert(data.error || "Could not create account."); return; }
-                createUserForm.reset();
-                await loadUsersList();
-            } catch (err) {
-                console.error(err);
-                alert("Could not reach the server - the account was not created. Please try again.");
+            if (password.length < PASSWORD_MIN) {
+                notify(`The password must be at least ${PASSWORD_MIN} characters.`, 'error');
+                document.getElementById('newUserPassword').focus();
+                return;
             }
+            await withBusy(createUserForm.querySelector('button[type="submit"]'), 'Adding…', async () => {
+                try {
+                    const res = await fetch('/api/auth/users', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ username, fullName, password, role })
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) { notify(data.error || "Could not create the account.", 'error'); return; }
+                    createUserForm.reset();
+                    notify(`Account ${username} (${role}) created.`, 'success');
+                    await loadUsersList();
+                } catch (err) {
+                    console.error(err);
+                    notify("Could not reach the server. The account was not created.", 'error');
+                }
+            });
         });
     }
 });
 
 function toggleSubmenu() {
     const submenu = document.getElementById('submenu-patient');
-    submenu.style.display = submenu.style.display === 'none' ? 'block' : 'none';
+    const open = submenu.style.display === 'none';
+    submenu.style.display = open ? 'block' : 'none';
+    const toggle = document.getElementById('nav-forms');
+    if (toggle) toggle.setAttribute('aria-expanded', String(open));
 }
 
 function switchTab(tabId) {
@@ -396,50 +569,51 @@ function switchTab(tabId) {
         if (el) el.style.display = 'none';
     });
 
-    document.querySelectorAll('.menu-item').forEach(m => m.classList.remove('active'));
+    document.querySelectorAll('.menu-item').forEach(m => { m.classList.remove('active'); m.removeAttribute('aria-current'); });
+    requestAnimationFrame(() => document.querySelectorAll('.menu-item.active').forEach(m => m.setAttribute('aria-current', 'page')));
     const title = document.getElementById('dashHeaderTitle');
 
     if (tabId === 'queue') {
         const queueTab = document.getElementById('tab-queue');
         if (queueTab) {
             queueTab.style.display = 'block';
-            title.innerText = "Live Patient Queue";
+            title.innerText = "Queue";
             const navQueue = document.getElementById('nav-queue');
             if (navQueue) navQueue.classList.add('active');
             updateQueueUI();
         }
     } else if (tabId === 'overview') {
         document.getElementById('tab-overview').style.display = 'block';
-        title.innerText = "Staff Dashboard Overview";
+        title.innerText = "Today";
         document.getElementById('nav-overview').classList.add('active');
     } else if (tabId === 'forms') {
         document.getElementById('tab-forms').style.display = 'block';
-        title.innerText = "Case Investigation Form";
+        title.innerText = "Case investigation form";
         document.getElementById('nav-case').classList.add('active');
     } else if (tabId === 'pedia') {
         document.getElementById('tab-pedia').style.display = 'block';
-        title.innerText = "Clinic Pedia Record";
+        title.innerText = "Pedia clinic record";
         document.getElementById('nav-pedia').classList.add('active');
     } else if (tabId === 'childhealth') {
         document.getElementById('tab-childhealth').style.display = 'block';
-        title.innerText = "Child Health Record";
+        title.innerText = "Child health record";
         document.getElementById('nav-childhealth').classList.add('active');
     } else if (tabId === 'checkup') {
         const checkupSec = document.getElementById('checkup-section');
         if (checkupSec) checkupSec.style.display = 'block';
-        title.innerText = "Medical Examination Form";
+        title.innerText = "Medical examination form";
         const navCheckup = document.getElementById('nav-checkup');
         if (navCheckup) navCheckup.classList.add('active');
     } else if (tabId === 'records') {
         document.getElementById('tab-records').style.display = 'block';
-        title.innerText = "Patient Records Table";
+        title.innerText = "Patient records";
         document.getElementById('nav-records').classList.add('active');
         updateTableUI();
     } else if (tabId === 'summary') {
         const summaryTab = document.getElementById('tab-summary');
         if (summaryTab) {
             summaryTab.style.display = 'block';
-            title.innerText = "Patient Forms Summary";
+            title.innerText = "Forms summary";
             updateSummaryTableUI();
         }
     } else if (tabId === 'single-record') {
@@ -449,7 +623,7 @@ function switchTab(tabId) {
         const usersTab = document.getElementById('tab-manageusers');
         if (usersTab) {
             usersTab.style.display = 'block';
-            title.innerText = "Manage Staff Accounts";
+            title.innerText = "Staff accounts";
             const navUsers = document.getElementById('nav-manageusers');
             if (navUsers) navUsers.classList.add('active');
             loadUsersList();
@@ -467,13 +641,13 @@ function switchTab(tabId) {
 const PRIORITY_CATEGORIES = ["Senior Citizen", "PWD", "Pregnant"];
 
 const STATUS_TEXT = {
-    PENDING: 'TO CONFIRM',
-    CONFIRMED: 'BOOKED',
-    WAITING: 'IN LINE',
-    SERVED: 'SERVED',
-    NO_SHOW: 'NO-SHOW',
-    CANCELLED: 'CANCELLED',
-    DECLINED: 'DECLINED'
+    PENDING: 'To confirm',
+    CONFIRMED: 'Booked',
+    WAITING: 'In line',
+    SERVED: 'Called',
+    NO_SHOW: 'No-show',
+    CANCELLED: 'Cancelled',
+    DECLINED: 'Declined'
 };
 
 // "2026-11-20" -> "Nov 20, 2026"
@@ -500,7 +674,7 @@ const ONLINE_GRACE_MINUTES = 30; // same as QueueApiController.OnlineGracePeriod
 // Online lane: the appointment time the receptionist set.
 function appointmentCell(p) {
     if (!p.scheduledTime) {
-        return '<span style="color:#6a1b9a;">Not set yet</span>'
+        return '<span class="q-unset">Not set yet</span>'
             + `<small class="q-sub">Requested ${escapeHtml(new Date(p.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</small>`;
     }
     return `<strong>${escapeHtml(formatTime(p.scheduledTime))}</strong>`;
@@ -521,7 +695,7 @@ function patientCell(p) {
     const phone = p.contact ? String(p.contact) : '';
     const tel = phone.replace(/[^\d+]/g, '');
     return `${escapeHtml(p.patientName)}`
-        + (phone ? `<small class="q-sub">&#128222; <a href="tel:${escapeAttr(tel)}">${escapeHtml(phone)}</a></small>` : '')
+        + (phone ? `<small class="q-sub"><a href="tel:${escapeAttr(tel)}">${escapeHtml(phone)}</a></small>` : '')
         + (p.reasonForVisit ? `<small class="q-sub">${escapeHtml(p.reasonForVisit)}</small>` : '');
 }
 
@@ -542,57 +716,74 @@ function scheduleBtn(label, cls, mode, p, title) {
 }
 
 function qBtn(label, cls, op, p, title) {
-    return `<button type="button" class="btn q-btn ${cls}" title="${escapeAttr(title || '')}"
-        onclick="queueAction('${escapeAttr(op)}', '${escapeAttr(p.queueNum)}', '${escapeAttr(ticketDate(p))}')">${label}</button>`;
+    return `<button type="button" class="btn q-btn ${cls}" title="${escapeHtml(title || '')}"
+        data-focus-key="${escapeHtml(op + ':' + p.queueNum)}"
+        onclick="queueAction('${escapeAttr(op)}', '${escapeAttr(p.queueNum)}', '${escapeAttr(ticketDate(p))}', this)">${label}</button>`;
+}
+
+// Senior Citizen / PWD / Pregnant is a claim until staff have seen the ID
+// or the patient; only verified claims move a patient up the line.
+function needsPriorityCheck(p) {
+    return p.priorityClaimed && !p.priorityVerified && ['PENDING', 'CONFIRMED', 'WAITING'].includes(p.status);
 }
 
 function reprintBtn(p) {
     return `<button type="button" class="btn q-btn q-btn-outline" title="Print this ticket again"
-        onclick="reprintTicket('${escapeAttr(p.queueNum)}', '${escapeAttr(ticketDate(p))}')">REPRINT</button>`;
+        onclick="reprintTicket('${escapeAttr(p.queueNum)}', '${escapeAttr(ticketDate(p))}')">Reprint</button>`;
 }
 
 // The buttons a ticket gets depend on its status (same rules the server enforces).
 function queueActions(p) {
-    if (!canControlQueue()) return '<span style="color:#94a3b8;">View only</span>';
+    if (!canControlQueue()) return '<span class="q-viewonly">View only</span>';
     const isToday = ticketDate(p) === getTodayString();
     const b = [];
+    const more = [];
+    if (needsPriorityCheck(p)) {
+        b.push(qBtn('Verify ID', 'q-btn-green', 'verify-priority', p, `Seen the ${p.patientCategory} ID or the patient: priority applies`));
+        b.push(qBtn('Not eligible', 'q-btn-outline', 'reject-priority', p, 'Could not verify: keep in line as Regular'));
+    }
     switch (p.status) {
         case 'PENDING':
-            b.push(scheduleBtn('SET TIME &amp; CONFIRM', 'q-btn-green', 'confirm', p, 'Call the patient, agree on a time, then confirm'));
-            b.push(qBtn('DECLINE', 'q-btn-danger', 'decline', p, 'Invalid or duplicate request, or the date is not possible'));
+            b.push(scheduleBtn('Set time &amp; confirm', 'q-btn-green', 'confirm', p, 'Call the patient, agree on a time, then confirm'));
+            more.push(qBtn('Decline', 'q-btn-danger', 'decline', p, 'Invalid or duplicate request, or the date is not possible'));
             break;
         case 'CONFIRMED':
-            if (isToday) b.push(qBtn('CHECK IN', 'q-btn-green', 'checkin', p, 'Patient has arrived - put them in the online lane'));
-            b.push(scheduleBtn('CHANGE TIME', 'q-btn-outline', 'reschedule', p, 'Give the patient a different appointment time'));
-            b.push(qBtn('NO-SHOW', 'q-btn-danger', 'noshow', p, 'Patient did not come'));
-            b.push(qBtn('CANCEL', 'q-btn-danger', 'cancel', p, 'Patient cancelled'));
+            if (isToday) b.push(qBtn('Check in', 'q-btn-green', 'checkin', p, 'Patient has arrived - put them in the online lane'));
+            b.push(scheduleBtn('Change time', 'q-btn-outline', 'reschedule', p, 'Give the patient a different appointment time'));
+            more.push(qBtn('No-show', 'q-btn-danger', 'noshow', p, 'Patient did not come'));
+            more.push(qBtn('Cancel visit', 'q-btn-danger', 'cancel', p, 'Patient cancelled'));
             break;
         case 'WAITING':
-            b.push(qBtn('CALL', 'q-btn-outline', 'call', p, 'Call this patient now (out of the suggested order)'));
-            b.push(qBtn('NO-SHOW', 'q-btn-danger', 'noshow', p, 'Patient did not answer when called'));
-            b.push(qBtn('CANCEL', 'q-btn-danger', 'cancel', p, 'Patient left / cancelled'));
+            b.push(qBtn('Call now', 'q-btn-outline', 'call', p, 'Call this patient now (out of the suggested order)'));
+            more.push(qBtn('No-show', 'q-btn-danger', 'noshow', p, 'Patient did not answer when called'));
+            more.push(qBtn('Cancel visit', 'q-btn-danger', 'cancel', p, 'Patient left / cancelled'));
             break;
         case 'NO_SHOW':
         case 'CANCELLED':
-            if (isToday) b.push(qBtn('RE-QUEUE', 'q-btn-outline', 'restore', p, 'Patient is here now - put them back in line'));
+            if (isToday) b.push(qBtn('Put back in line', 'q-btn-outline', 'restore', p, 'Patient is here now - put them back in line'));
             break;
     }
-    if (['PENDING', 'CONFIRMED', 'WAITING'].includes(p.status)) b.push(reprintBtn(p));
-    return `<div class="q-actions">${b.join('')}</div>`;
+    if (['PENDING', 'CONFIRMED', 'WAITING'].includes(p.status)) more.push(reprintBtn(p));
+    const menu = more.length
+        ? `<details class="q-more"><summary class="btn q-btn q-btn-quiet">More<span class="visually-hidden"> actions for ${escapeHtml(p.queueNum)}</span></summary><div class="q-more-menu">${more.join('')}</div></details>`
+        : '';
+    return `<div class="q-actions">${b.join('')}${menu}</div>`;
 }
 
 function emptyRow(tbody, cols, text) {
-    tbody.innerHTML = `<tr><td colspan="${cols}" class="queue-empty">${text}</td></tr>`;
+    setRows(tbody, `<tr><td colspan="${cols}" class="queue-empty">${text}</td></tr>`);
 }
 
 function categoryCell(p) {
-    return escapeHtml(p.patientCategory)
-        + (PRIORITY_CATEGORIES.includes(p.patientCategory) ? ' <span title="Priority lane" style="color:#e74c3c;">&#9733;</span>' : '');
+    if (!PRIORITY_CATEGORIES.includes(p.patientCategory)) return escapeHtml(p.patientCategory);
+    return p.priorityVerified
+        ? `<span class="q-priority">${escapeHtml(p.patientCategory)}<span class="q-priority-tag">Priority</span></span>`
+        : `<span class="q-priority q-priority-unverified">${escapeHtml(p.patientCategory)}<span class="q-priority-tag">Check ID</span></span>`;
 }
 
 function renderWalkInRows(tbody, list) {
     if (list.length === 0) return emptyRow(tbody, 6, 'No walk-in patients in line.');
-    tbody.innerHTML = list.map(p => `
+    setRows(tbody, list.map(p => `
         <tr>
             <td><strong>${escapeHtml(p.queueNum)}</strong></td>
             <td>${patientCell(p)}</td>
@@ -600,12 +791,12 @@ function renderWalkInRows(tbody, list) {
             <td>${escapeHtml(new Date(p.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</td>
             <td>${statusLabel(p)}</td>
             <td>${queueActions(p)}</td>
-        </tr>`).join('');
+        </tr>`).join(''));
 }
 
 function renderOnlineRows(tbody, list) {
     if (list.length === 0) return emptyRow(tbody, 7, 'No online patients.');
-    tbody.innerHTML = list.map(p => `
+    setRows(tbody, list.map(p => `
         <tr>
             <td><strong>${escapeHtml(p.queueNum)}</strong></td>
             <td>${patientCell(p)}</td>
@@ -614,12 +805,12 @@ function renderOnlineRows(tbody, list) {
             <td>${appointmentCell(p)}</td>
             <td>${statusLabel(p)}</td>
             <td>${queueActions(p)}</td>
-        </tr>`).join('');
+        </tr>`).join(''));
 }
 
 function renderClosedRows(tbody, list) {
     if (list.length === 0) return emptyRow(tbody, 7, 'None.');
-    tbody.innerHTML = list.map(p => `
+    setRows(tbody, list.map(p => `
         <tr>
             <td><strong>${escapeHtml(p.queueNum)}</strong></td>
             <td>${patientCell(p)}</td>
@@ -628,7 +819,7 @@ function renderClosedRows(tbody, list) {
             <td>${escapeHtml(p.statusNote || '—')}</td>
             <td>${p.statusUpdatedAt ? escapeHtml(new Date(p.statusUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : ''}${p.statusUpdatedBy ? ' · ' + escapeHtml(p.statusUpdatedBy) : ''}</td>
             <td>${queueActions(p)}</td>
-        </tr>`).join('');
+        </tr>`).join(''));
 }
 
 function setText(id, value) {
@@ -788,58 +979,161 @@ async function updateQueueUI() {
         setText('laneOnlineBooked', online.filter(p => p.status === 'CONFIRMED').length);
         setText('laneOnlineToConfirm', online.filter(p => p.status === 'PENDING').length);
         setText('laneClosedCount', closed.length);
+        renderRecentlyCalled(data.recentlyCalled || [], data.undoCallMinutes || 10);
+        setQueueStale(false);
         if (canControlQueue()) updateCallNextPreview(date);
     } catch (err) {
         console.error(err);
-        walkInBody.innerHTML = `<tr><td colspan="6" class="queue-empty" style="color:#c0392b;">Could not reach the server.</td></tr>`;
-        onlineBody.innerHTML = `<tr><td colspan="7" class="queue-empty" style="color:#c0392b;">Could not reach the server.</td></tr>`;
+        // Keep the last good lists on screen and say they may be out of date.
+        if (!lastQueueSnapshot || lastQueueSnapshot.date !== date) {
+            setRows(walkInBody, `<tr><td colspan="6" class="queue-empty queue-error">Could not load the queue. Retrying every 5 seconds.</td></tr>`);
+            setRows(onlineBody, `<tr><td colspan="7" class="queue-empty queue-error">Could not load the queue. Retrying every 5 seconds.</td></tr>`);
+        }
+        setQueueStale(true);
     }
     updateAppointmentOverview();
 }
 
-const QUEUE_ACTION_TEXT = {
-    call: null,
-    // confirm / reschedule go through the appointment-time dialog below
-    decline: n => `Decline online request ${n}? It will not be queued.`,
-    checkin: n => `Check in ${n}? The patient is here and joins the online lane.`,
-    noshow: n => `Mark ${n} as NO-SHOW? They leave the line. You can re-queue them today if they come back.`,
-    cancel: n => `Cancel ${n}? They leave the line. You can re-queue them today if they come back.`,
-    restore: n => `Put ${n} back in line? Use this when the patient has arrived.`
+function setQueueStale(stale) {
+    const banner = document.getElementById('queueStale');
+    if (!banner) return;
+    if (stale && lastQueueSnapshot) {
+        banner.textContent = `Connection lost. The lists below may be out of date (last updated ${new Date(lastQueueUpdatedAt || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}). Retrying…`;
+        banner.hidden = false;
+    } else {
+        if (!stale) lastQueueUpdatedAt = Date.now();
+        banner.hidden = true;
+    }
+}
+let lastQueueUpdatedAt = 0;
+
+// The last few patients called today. A mistaken call can be undone for a
+// few minutes (the patient keeps their place), and a called patient who
+// never came in can be recorded as missed instead of served.
+function renderRecentlyCalled(list, undoMinutes) {
+    const wrap = document.getElementById('recentlyCalled');
+    const body = document.getElementById('recentlyCalledList');
+    if (!wrap || !body) return;
+    wrap.hidden = !canControlQueue() || list.length === 0;
+    const html = list.map(p => {
+        const at = p.servedAt ? new Date(p.servedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+        const date = ticketDate(p);
+        const undo = p.canUndo
+            ? `<button type="button" class="btn q-btn q-btn-outline" data-focus-key="undo:${escapeHtml(p.queueNum)}"
+                   title="Called by mistake: put back in line, same place (within ${undoMinutes} minutes)"
+                   onclick="queueAction('undo-call', '${escapeAttr(p.queueNum)}', '${escapeAttr(date)}', this)">Undo call</button>`
+            : '';
+        return `<li class="recent-call">
+                <span class="recent-call-num">${escapeHtml(p.queueNum)}</span>
+                <span class="recent-call-name">${escapeHtml(p.patientName)}<small>called ${escapeHtml(at)}${p.statusUpdatedBy ? ' by ' + escapeHtml(p.statusUpdatedBy) : ''}</small></span>
+                <span class="q-actions">${undo}
+                    <button type="button" class="btn q-btn q-btn-danger" data-focus-key="missed:${escapeHtml(p.queueNum)}"
+                        title="The patient did not come in when called"
+                        onclick="queueAction('missed', '${escapeAttr(p.queueNum)}', '${escapeAttr(date)}', this)">Didn't come in</button>
+                </span>
+            </li>`;
+    }).join('');
+    setRows(body, html);
+}
+
+// What each queue action asks before it runs. `reasons` gives one-tap
+// choices (plus "Other"); the reason is saved in the ticket's history.
+// Actions without an entry here run straight away (call, check-in, verify).
+const QUEUE_ACTION_ASK = {
+    decline: n => ({
+        title: `Decline request ${n}?`,
+        message: 'The request is kept on file but never joins the queue. The patient is not notified automatically.',
+        reasons: ['Duplicate request', 'Could not reach the patient', 'Date not available', 'Not a clinic concern'],
+        reasonRequired: true, confirmLabel: 'Decline request', danger: true
+    }),
+    noshow: n => ({
+        title: `Mark ${n} as no-show?`,
+        message: 'They leave the line. If they arrive later today you can put them back in line.',
+        reasons: ['Did not arrive', 'Did not answer when called', 'Left before being called'],
+        reasonRequired: true, confirmLabel: 'Mark no-show', danger: true
+    }),
+    cancel: n => ({
+        title: `Cancel ${n}?`,
+        message: 'They leave the line. If they come back today you can put them back in line.',
+        reasons: ['Patient cancelled', 'Patient left', 'Registered by mistake'],
+        reasonRequired: true, confirmLabel: 'Cancel visit', danger: true
+    }),
+    restore: n => ({
+        title: `Put ${n} back in line?`,
+        message: 'Use this when the patient is here now. They join the end of the line.',
+        confirmLabel: 'Put back in line'
+    }),
+    missed: n => ({
+        title: `${n} didn't come in?`,
+        message: 'They are recorded as a no-show instead of served. If they arrive later today you can put them back in line.',
+        reasons: ['Not in the waiting area', 'Did not answer when called'],
+        confirmLabel: 'Record as missed', danger: true
+    }),
+    'reject-priority': n => ({
+        title: `Priority not verified for ${n}?`,
+        message: 'The patient stays in line as Regular. Their place is based on when they arrived.',
+        reasons: ['No ID shown', 'ID does not match', 'Not eligible'],
+        reasonRequired: true, confirmLabel: 'Queue as Regular'
+    })
 };
-const NEEDS_REASON = ['decline', 'noshow', 'cancel'];
+const QUEUE_OPS = ['call', 'checkin', 'decline', 'noshow', 'cancel', 'restore', 'undo-call', 'missed', 'verify-priority', 'reject-priority'];
+const QUEUE_OP_DONE = {
+    call: n => `${n} called.`,
+    checkin: n => `${n} checked in and in line.`,
+    decline: n => `Request ${n} declined.`,
+    noshow: n => `${n} marked as no-show.`,
+    cancel: n => `${n} cancelled.`,
+    restore: n => `${n} is back in line.`,
+    'undo-call': n => `Call undone. ${n} is back in line in the same place.`,
+    missed: n => `${n} recorded as missed.`,
+    'verify-priority': n => `Priority verified for ${n}.`,
+    'reject-priority': n => `${n} will be queued as Regular.`
+};
 
 // One entry point for every status change. The server re-checks that the
 // change is allowed, so a stale screen can't call or close a ticket twice.
-async function queueAction(op, queueNum, date) {
-    if (!(op in QUEUE_ACTION_TEXT)) return;
-    const ask = QUEUE_ACTION_TEXT[op];
+async function queueAction(op, queueNum, date, button) {
+    if (!QUEUE_OPS.includes(op)) return;
     let body;
+    const ask = QUEUE_ACTION_ASK[op];
     if (ask) {
-        if (NEEDS_REASON.includes(op)) {
-            const reason = prompt(ask(queueNum) + "\n\nReason (optional):", "");
-            if (reason === null) return; // pressed Cancel
-            body = JSON.stringify({ reason: reason.trim() || null });
-        } else if (!confirm(ask(queueNum))) {
-            return;
-        }
+        const answer = await askConfirm(ask(queueNum));
+        if (!answer) return;
+        body = JSON.stringify({ reason: answer.reason || null });
     }
-    try {
-        const res = await fetch(`${QUEUE_API}/${op}/${encodeURIComponent(queueNum)}?date=${encodeURIComponent(date || currentViewingDate)}`, {
-            method: 'POST',
-            headers: body ? { 'Content-Type': 'application/json' } : undefined,
-            body
-        });
-        if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            alert(err.error || "Could not update the ticket. Please try again.");
+    const path = op === 'verify-priority' ? `priority/${encodeURIComponent(queueNum)}/verify`
+        : op === 'reject-priority' ? `priority/${encodeURIComponent(queueNum)}/reject`
+        : `${op}/${encodeURIComponent(queueNum)}`;
+    await withBusy(button, null, async () => {
+        try {
+            const res = await fetch(`${QUEUE_API}/${path}?date=${encodeURIComponent(date || currentViewingDate)}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: body || '{}'
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                notify(err.error || "Could not update the ticket. Please try again.", 'error');
+            } else if (op === 'call') {
+                notifyCalled(queueNum, date || currentViewingDate);
+            } else {
+                notify(QUEUE_OP_DONE[op](queueNum), 'success');
+            }
+        } catch (err) {
+            console.error(err);
+            notify("Could not reach the server. Nothing was changed.", 'error');
         }
-    } catch (err) {
-        console.error(err);
-        alert("Could not reach the server - nothing was changed. Please try again.");
-    }
+    });
     await updateQueueUI();
     await updateDashboardStats();
     if (lastQueueSearch) await runQueueSearch(lastQueueSearch);
+}
+
+// After a call, offer Undo for a few seconds right where the eye is.
+function notifyCalled(queueNum, date, detail) {
+    notify(`Now serving ${queueNum}${detail ? ' – ' + detail : ''}.`, 'success', {
+        action: { label: 'Undo', run: () => queueAction('undo-call', queueNum, date) }
+    });
 }
 
 // --- APPOINTMENT TIME (online) ---
@@ -885,7 +1179,7 @@ async function openScheduleDialog(mode, queueNum, date) {
     setText('scheduleError', '');
     const saveButton = document.getElementById('scheduleSave');
     saveButton.disabled = true;
-    saveButton.innerText = 'LOADING...';
+    saveButton.innerText = 'Loading…';
     dlg.showModal();
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     if (scheduleTarget !== activeTarget || !dlg.open) return;
@@ -966,7 +1260,7 @@ async function openScheduleDialog(mode, queueNum, date) {
     document.getElementById('scheduleNote').value = '';
     setText('scheduleError', '');
     saveButton.disabled = false;
-    saveButton.innerText = mode === 'confirm' ? 'CONFIRM APPOINTMENT' : 'SAVE NEW TIME';
+    saveButton.innerText = mode === 'confirm' ? 'Confirm appointment' : 'Save new time';
     timeInput.focus();
 }
 
@@ -984,19 +1278,26 @@ async function saveSchedule(e) {
     if (scheduleTarget.date === getTodayString()) {
         const [h, m] = time.split(':').map(Number);
         const at = new Date(); at.setHours(h, m, 0, 0);
-        if (at < new Date(Date.now() - 5 * 60000) &&
-            !confirm(`${formatTime(time)} has already passed today. Use this time anyway?`)) return;
+        if (at < new Date(Date.now() - 5 * 60000) && !await askConfirm({
+            title: `${formatTime(time)} has already passed`,
+            message: 'Use this time anyway? Times more than 30 minutes in the past are refused.',
+            confirmLabel: 'Use this time'
+        })) return;
     }
     // Warn (not block) if another patient already has this exact time.
     const clash = Array.from(document.querySelectorAll('#scheduleTaken strong'))
         .some(el => el.innerText === formatTime(time));
-    if (clash && !confirm(`Another patient already has ${formatTime(time)}. Book this patient at the same time anyway?`)) return;
+    if (clash && !await askConfirm({
+        title: `${formatTime(time)} is already taken`,
+        message: 'Another patient already has this time. Book this patient at the same time anyway?',
+        confirmLabel: 'Book same time'
+    })) return;
 
     const { mode, queueNum, date } = scheduleTarget;
     const saveButton = document.getElementById('scheduleSave');
     if (saveButton.disabled) return;
     saveButton.disabled = true;
-    saveButton.innerText = 'SAVING...';
+    saveButton.innerText = 'Saving…';
     try {
         const res = await fetch(`${QUEUE_API}/${mode}/${encodeURIComponent(queueNum)}?date=${encodeURIComponent(date)}`, {
             method: 'POST',
@@ -1011,7 +1312,7 @@ async function saveSchedule(e) {
         return;
     } finally {
         saveButton.disabled = false;
-        saveButton.innerText = mode === 'confirm' ? 'CONFIRM APPOINTMENT' : 'SAVE NEW TIME';
+        saveButton.innerText = mode === 'confirm' ? 'Confirm appointment' : 'Save new time';
     }
     closeScheduleDialog();
     await Promise.all([updateQueueUI(), updateDashboardStats()]);
@@ -1038,28 +1339,34 @@ async function updateCallNextPreview(date = currentViewingDate) {
         const list = await res.json();
         lastCallOrderSnapshot = { date, items: list };
         el.innerHTML = list.length
-            ? list.slice(0, 3).map((p, i) => `${i === 0 ? '<strong>' : ''}${escapeHtml(p.queueNum)} ${escapeHtml(p.patientName)}${i === 0 ? '</strong>' : ''} <small style="color:#64748b;">(${escapeHtml(p.reason)})</small>`).join(' &rarr; ')
+            ? list.slice(0, 3).map((p, i) => `${i === 0 ? '<strong>' : ''}${escapeHtml(p.queueNum)} ${escapeHtml(p.patientName)}${i === 0 ? '</strong>' : ''} <small style="color:var(--ink-3);">(${escapeHtml(p.reason)})</small>`).join(' &rarr; ')
             : 'No one in line yet.';
     } catch (err) {
         el.innerText = '--';
     }
 }
 
-async function callNextPatient() {
+async function callNextPatient(button) {
     const out = document.getElementById('callNextResult');
-    try {
-        const res = await fetch(`${QUEUE_API}/call-next?date=${currentViewingDate}`, { method: 'POST' });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-            if (out) { out.style.color = '#c0392b'; out.innerText = data.error || 'Could not call the next patient.'; }
-        } else if (out) {
-            out.style.color = '#2e7d32';
-            out.innerText = `Now serving ${data.ticket.queueNum} - ${data.ticket.patientName} (${data.reason})`;
+    const date = currentViewingDate;
+    await withBusy(button || document.querySelector('.call-next-btn'), 'Calling…', async () => {
+        try {
+            const res = await fetch(`${QUEUE_API}/call-next?date=${encodeURIComponent(date)}`, { method: 'POST' });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                if (out) { out.dataset.tone = 'error'; out.innerText = data.error || 'Could not call the next patient.'; }
+            } else {
+                if (out) {
+                    out.dataset.tone = 'success';
+                    out.innerText = `Now serving ${data.ticket.queueNum} – ${data.ticket.patientName}. ${data.reason}.`;
+                }
+                notifyCalled(data.ticket.queueNum, date);
+            }
+        } catch (err) {
+            console.error(err);
+            if (out) { out.dataset.tone = 'error'; out.innerText = 'Could not reach the server. Nobody was called.'; }
         }
-    } catch (err) {
-        console.error(err);
-        if (out) { out.style.color = '#c0392b'; out.innerText = 'Could not reach the server - nobody was called.'; }
-    }
+    });
     await updateQueueUI();
     await updateDashboardStats();
 }
@@ -1084,7 +1391,7 @@ async function runQueueSearch(term) {
         const res = await fetch(`${QUEUE_API}/search?q=${encodeURIComponent(term)}`);
         const data = await res.json().catch(() => null);
         if (!res.ok) {
-            body.innerHTML = `<tr><td colspan="7" class="queue-empty" style="color:#c0392b;">${escapeHtml((data && data.error) || 'Search failed.')}</td></tr>`;
+            body.innerHTML = `<tr><td colspan="7" class="queue-empty" style="color:var(--danger);">${escapeHtml((data && data.error) || 'Search failed.')}</td></tr>`;
             return;
         }
         lastSearchResults = data || [];
@@ -1100,12 +1407,42 @@ async function runQueueSearch(term) {
                 <td>${escapeHtml(p.ticketType)}</td>
                 <td>${p.ticketType === 'Online' ? appointmentCell(p) : '—'}</td>
                 <td>${statusLabel(p)}</td>
-                <td>${queueActions(p)}</td>
+                <td>${queueActions(p)}
+                    <button type="button" class="btn q-btn q-btn-quiet" onclick="showTicketHistory('${escapeAttr(p.queueNum)}', '${escapeAttr(ticketDate(p))}')">History</button>
+                </td>
             </tr>`).join('');
     } catch (err) {
         console.error(err);
-        body.innerHTML = `<tr><td colspan="7" class="queue-empty" style="color:#c0392b;">Could not reach the server.</td></tr>`;
+        body.innerHTML = `<tr><td colspan="7" class="queue-empty queue-error">Could not reach the server.</td></tr>`;
     }
+}
+
+// Every change made to one ticket: who, when, and why.
+const HISTORY_ACTION_TEXT = {
+    register: 'Registered', confirm: 'Appointment set', reschedule: 'Time changed', 'check-in': 'Checked in',
+    call: 'Called', 'undo-call': 'Call undone', missed: "Didn't come in", 'no-show': 'No-show', cancel: 'Cancelled',
+    decline: 'Declined', 're-queue': 'Back in line', 'verify-priority': 'Priority verified',
+    'reject-priority': 'Priority not verified', 'auto-close': 'Closed at end of day'
+};
+async function showTicketHistory(queueNum, date) {
+    let events;
+    try {
+        const res = await fetch(`${QUEUE_API}/history/${encodeURIComponent(queueNum)}?date=${encodeURIComponent(date)}`);
+        if (!res.ok) throw new Error('history failed');
+        events = await res.json();
+    } catch (err) {
+        console.error(err);
+        notify('Could not load the history for this ticket.', 'error');
+        return;
+    }
+    const rows = events.length
+        ? events.map(e => `<li><time>${escapeHtml(new Date(e.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</time>
+                <strong>${escapeHtml(HISTORY_ACTION_TEXT[e.action] || e.action)}</strong>
+                ${e.newTime ? ` · ${e.oldTime ? escapeHtml(formatTime(e.oldTime)) + ' → ' : ''}${escapeHtml(formatTime(e.newTime))}` : ''}
+                ${e.note ? `<span class="history-note">${escapeHtml(e.note)}</span>` : ''}
+                <span class="history-by">${escapeHtml(e.by || '')}</span></li>`).join('')
+        : '<li>No changes recorded. Tickets created before history tracking started have no entries.</li>';
+    showPanel(`History for ${queueNum} · ${formatLongDate(date)}`, `<ol class="history-list">${rows}</ol>`);
 }
 
 function clearQueueSearch() {
@@ -1125,7 +1462,7 @@ function clearQueueSearch() {
     form.addEventListener('submit', e => {
         e.preventDefault();
         const term = document.getElementById('queueSearchInput').value.trim();
-        if (term.length < 2) { alert('Type at least 2 letters of the name or ticket number.'); return; }
+        if (term.length < 2) { notify('Type at least 2 letters of the name or ticket number.', 'error'); return; }
         runQueueSearch(term);
     });
     const clearBtn = document.getElementById('queueSearchClear');
@@ -1137,7 +1474,7 @@ function clearQueueSearch() {
 async function reprintTicket(queueNum, date) {
     let p = null;
     try { p = await findTicket(queueNum, date); } catch (err) { console.error(err); }
-    if (!p) { alert('Ticket not found.'); return; }
+    if (!p) { notify('Ticket not found. Refresh the queue and try again.', 'error'); return; }
     if (p.ticketType === 'Online') {
         printQueueTicket(p.queueNum, 'Online', {
             date: formatLongDate(p.preferredDate || ticketDate(p)),
@@ -1201,15 +1538,36 @@ async function submitRegistration(kind, payload) {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-            alert(data.error || "Registration failed. Please check the form and try again.");
+            notify(res.status === 429
+                ? "Too many requests from this device. Please wait a few minutes, or ask at the reception desk."
+                : res.status === 401 || res.status === 403
+                    ? "Walk-in tickets can only be taken on the clinic's registration kiosk."
+                    : (data.error || "Registration failed. Please check the form and try again."), 'error');
             return null;
         }
         return data;
     } catch (err) {
         console.error(err);
-        alert("Could not reach the server - the patient was not registered. Please try again.");
+        notify("Could not reach the server. You are not registered yet; please try again.", 'error');
         return null;
     }
+}
+
+// Shows the patient their number on screen (the paper slip may not print,
+// and a phone has no printer). Stays until they press Done.
+function showTicketDialog({ kind, queueNum, lines, note, printLabel, onPrint }) {
+    const dlg = document.getElementById('ticketDialog');
+    setText('ticketDialogKind', kind);
+    setText('displayQueueNumber', queueNum);
+    const list = document.getElementById('ticketDialogLines');
+    list.replaceChildren(...lines.filter(Boolean).map(t => { const p = document.createElement('p'); p.textContent = t; return p; }));
+    setText('ticketDialogNote', note || '');
+    document.getElementById('ticketDialogNote').hidden = !note;
+    const print = document.getElementById('ticketDialogPrint');
+    print.textContent = printLabel;
+    print.onclick = onPrint;
+    dlg.showModal();
+    document.getElementById('ticketDialogDone').focus();
 }
 
 document.getElementById('registrationForm').addEventListener('submit', async function (e) {
@@ -1219,35 +1577,48 @@ document.getElementById('registrationForm').addEventListener('submit', async fun
 
     // The server assigns the queue number and saves the patient's info
     // into Patient Records at the same time.
-    const ticket = await submitRegistration('walkin', {
-        lastName: val('walkInLastName'),
-        firstName: val('walkInFirstName'),
-        middleName: val('walkInMiddleName'),
-        patientCategory: document.getElementById('walkInType').value || "Regular",
-        bday: document.getElementById('walkInDob').value,
-        age: document.getElementById('walkInAge').value,
-        gender: document.getElementById('walkInGender').value,
-        contact: val('walkInContact'),
-        address: val('walkInAddress'),
-        reasonForVisit: val('walkInReason')
-    });
+    const ticket = await withBusy(form.querySelector('button[type="submit"]'), 'Getting your number…', () =>
+        submitRegistration('walkin', {
+            lastName: val('walkInLastName'),
+            firstName: val('walkInFirstName'),
+            middleName: val('walkInMiddleName'),
+            patientCategory: document.getElementById('walkInType').value || "Regular",
+            bday: document.getElementById('walkInDob').value,
+            gender: document.getElementById('walkInGender').value,
+            contact: val('walkInContact').replace(/[\s-]/g, ''),
+            address: val('walkInAddress'),
+            reasonForVisit: val('walkInReason')
+        }));
     if (!ticket) return;
 
-    await updateDashboardStats();
-    await updateQueueUI();
-
-    // Print physical slip. Walk-ins are first come, first served (Senior
-    // Citizen / PWD / Pregnant first) and fill the gaps between online
-    // appointments, so the slip shows how many are ahead right now.
+    // Walk-ins are first come, first served (verified Senior Citizen / PWD /
+    // Pregnant first) and fill the gaps between online appointments, so the
+    // slip shows how many are ahead right now.
     const aheadText = typeof ticket.ahead === 'number'
-        ? (ticket.ahead === 0 ? 'You are next in line.' : `Patients ahead of you: ${ticket.ahead}`)
+        ? (ticket.ahead === 0 ? t('next') : t('ahead', { n: ticket.ahead }))
         : null;
-    printQueueTicket(ticket.queueNum, "Walk-in", null, aheadText);
-
-    alert("Walk-in Registered: " + ticket.queueNum + (aheadText ? ". " + aheadText : "") + " Printing slip...");
+    const priorityNote = ticket.priorityPending
+        ? t('showId', { what: ticket.patientCategory === 'Pregnant' ? t('prenatal') : t('idOf', { c: ticket.patientCategory }) })
+        : null;
+    printQueueTicket(ticket.queueNum, "Walk-in", null, [aheadText, ticket.priorityPending ? `${ticket.patientCategory}: show ID at reception` : null].filter(Boolean).join(' '));
     form.reset();
-    showWelcome();
+    document.getElementById('walkInAge').value = '';
+    showTicketDialog({
+        kind: t('walkInKind'),
+        queueNum: ticket.queueNum,
+        lines: [aheadText, t('waitHere')],
+        note: priorityNote,
+        printLabel: t('printAgain'),
+        onPrint: () => printQueueTicket(ticket.queueNum, "Walk-in", null, aheadText)
+    });
+    if (currentUser && !isKiosk()) { updateDashboardStats(); updateQueueUI(); }
 });
+
+function closeTicketDialog() {
+    const dlg = document.getElementById('ticketDialog');
+    if (dlg && dlg.open) dlg.close();
+    showWelcome();
+}
 
 document.getElementById('onlineRegistrationForm').addEventListener('submit', async function (e) {
     e.preventDefault();
@@ -1256,37 +1627,44 @@ document.getElementById('onlineRegistrationForm').addEventListener('submit', asy
     const preferredDate = document.getElementById('onlineDate').value;
 
     if (preferredDate < getTodayString()) {
-        alert("Please choose today or a later date for your appointment.");
+        notify("Choose today or a later date for your visit.", 'error');
+        document.getElementById('onlineDate').focus();
         return;
     }
 
-    const ticket = await submitRegistration('online', {
+    const ticket = await withBusy(form.querySelector('button[type="submit"]'), 'Sending…', () => submitRegistration('online', {
         lastName: val('onlineLastName'),
         firstName: val('onlineFirstName'),
         middleName: val('onlineMiddleName'),
         patientCategory: document.getElementById('onlineType').value || "Regular",
         bday: document.getElementById('onlineDob').value,
-        age: document.getElementById('onlineAge').value,
         gender: document.getElementById('onlineGender').value,
-        contact: val('onlineContact'),
+        contact: val('onlineContact').replace(/[\s-]/g, ''),
         address: val('onlineAddress'),
         reasonForVisit: val('onlineReason'),
         preferredDate: preferredDate || null
-    });
+    }));
     if (!ticket) return;
 
-    await updateDashboardStats();
-    await updateQueueUI();
-
-    document.getElementById('displayQueueNumber').innerText = ticket.queueNum;
-    latestAppointmentRequest = {
-        date: formatLongDate(preferredDate)
-    };
-    document.getElementById('displayAppointment').innerText =
-        'Requested date: ' + latestAppointmentRequest.date +
-        '. The receptionist will call you to set your appointment time.';
-    document.getElementById('queueModal').style.display = 'flex';
+    const contact = val('onlineContact');
+    latestAppointmentRequest = { queueNum: ticket.queueNum, date: formatLongDate(preferredDate) };
     form.reset();
+    document.getElementById('onlineAge').value = '';
+    showTicketDialog({
+        kind: t('requestKind'),
+        queueNum: ticket.queueNum,
+        lines: [
+            t('requestedDate', { d: latestAppointmentRequest.date }),
+            t('willCall', { c: contact }),
+            t('checkInOnDay')
+        ],
+        note: PRIORITY_CATEGORIES.includes(ticket.patientCategory)
+            ? t('bringId', { what: ticket.patientCategory === 'Pregnant' ? t('prenatal') : t('idOf', { c: ticket.patientCategory }) })
+            : null,
+        printLabel: t('printRequest'),
+        onPrint: printAppointmentRequest
+    });
+    if (currentUser && !isKiosk()) { updateDashboardStats(); updateQueueUI(); }
 });
 
 // --- DATE VISITATION LOGIC ---
@@ -1373,22 +1751,34 @@ document.addEventListener("DOMContentLoaded", function () {
         // hardcoded check the browser could just be told to skip.
         adminForm.addEventListener('submit', async function (e) {
             e.preventDefault();
-            const u = document.getElementById('adminUser').value;
+            const u = document.getElementById('adminUser').value.trim();
             const p = document.getElementById('adminPass').value;
-            try {
-                const res = await fetch('/api/auth/login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ username: u, password: p })
-                });
-                if (!res.ok) { alert("Incorrect Login Details."); return; }
-                currentUser = await res.json();
-                document.getElementById('adminLoginForm').reset();
-                showDashboard();
-            } catch (err) {
-                console.error(err);
-                alert("Could not reach the server. Please try again.");
-            }
+            const errorEl = document.getElementById('adminLoginError');
+            if (errorEl) errorEl.textContent = '';
+            await withBusy(adminForm.querySelector('button[type="submit"]'), 'Signing in…', async () => {
+                try {
+                    const res = await fetch('/api/auth/login', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ username: u, password: p })
+                    });
+                    if (!res.ok) {
+                        const data = await res.json().catch(() => ({}));
+                        const message = res.status === 429
+                            ? (data.error || 'Too many sign-in attempts. Wait a minute and try again.')
+                            : 'The username or password is not correct. Check Caps Lock and try again.';
+                        if (errorEl) errorEl.textContent = message; else notify(message, 'error');
+                        document.getElementById('adminPass').select();
+                        return;
+                    }
+                    currentUser = await res.json();
+                    document.getElementById('adminLoginForm').reset();
+                    showDashboard();
+                } catch (err) {
+                    console.error(err);
+                    if (errorEl) errorEl.textContent = 'Could not reach the server. Check the connection and try again.';
+                }
+            });
         });
     }
 
@@ -1400,7 +1790,7 @@ document.addEventListener("DOMContentLoaded", function () {
             const val = id => document.getElementById(id).value.trim();
             const caseNo = val('examCaseNo');
             if (!linkedRecordId && !caseNo) {
-                alert("Please enter the Hospital Case #, or open this form from the patient's profile (Patient Records > View).");
+                notify("Enter the Hospital Case #, or open this form from the patient's profile (Patient Records → View).", 'error');
                 return;
             }
             const payload = {
@@ -1429,7 +1819,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
             const saved = await saveFormRecord(compact(payload));
             if (saved) {
-                alert("Medical Examination saved to the patient's profile.");
+                notify("Medical Examination saved to the patient's profile.", 'success');
                 form.reset();
                 examPrefilledName = '';
                 await viewPatientRecord(saved.id); // show the profile with the new information
@@ -1480,17 +1870,12 @@ async function updateDashboardStats() {
 
 function printAppointmentRequest() {
     if (!latestAppointmentRequest) return;
-    printQueueTicket(
-        document.getElementById('displayQueueNumber').innerText,
-        'Appointment Request',
-        latestAppointmentRequest
-    );
+    printQueueTicket(latestAppointmentRequest.queueNum, 'Appointment Request', latestAppointmentRequest);
 }
 
 function closeQueueModal() {
-    document.getElementById('queueModal').style.display = 'none';
     latestAppointmentRequest = null;
-    showWelcome();
+    closeTicketDialog();
 }
 // queueAction('call') now marks a ticket SERVED directly in the database and
 // refreshes stats itself, so this no longer needs to track a local counter.
@@ -1504,7 +1889,11 @@ function completePatientConsultation() { updateDashboardStats(); }
 let queuePollInProgress = false;
 setInterval(async () => {
     const scheduleDialog = document.getElementById('scheduleDialog');
-    if (queuePollInProgress || (scheduleDialog && scheduleDialog.open)) return;
+    const dashboard = document.getElementById('dashboardState');
+    // Only signed-in staff with the dashboard open need live data; the
+    // patient screen and the kiosk do not poll.
+    if (queuePollInProgress || (scheduleDialog && scheduleDialog.open) || screenLocked ||
+        !currentUser || isKiosk() || !dashboard || dashboard.style.display === 'none') return;
 
     queuePollInProgress = true;
     try {
@@ -1591,7 +1980,9 @@ function mapRecord(r) {
         weight: r.weight || '',
         height: r.height || '',
         chiefComplaint: r.chiefComplaint || '',
-        diagnosis: r.diagnosis || ''
+        diagnosis: r.diagnosis || '',
+        updatedAt: r.updatedAt || null,
+        updatedBy: r.updatedBy || ''
     };
 }
 
@@ -1645,8 +2036,9 @@ async function updateTableUI() {
             <td>${escapeHtml(p.contact || 'N/A')}</td>
             <td>${escapeHtml(p.formType)}</td>
             <td>
-                <button class="btn primary-btn action-btn" onclick="viewPatientRecord(${id})">View</button>
-                <button class="btn danger-btn action-btn" onclick="deletePatientRecord(${id})">Delete</button>
+                <button type="button" class="btn primary-btn action-btn" onclick="viewPatientRecord(${id})">View</button>
+                ${currentUser && currentUser.role === 'Admin'
+                    ? `<button type="button" class="btn danger-btn action-btn" onclick="deletePatientRecord(${id})">Remove</button>` : ''}
             </td>
         </tr>`;
     }).join('');
@@ -1670,11 +2062,11 @@ async function updateSummaryTableUI() {
                 <td>${escapeHtml(p.lastName)}, ${escapeHtml(p.firstName)}</td>
                 <td>${escapeHtml(p.age)} / ${escapeHtml(p.gender)}</td>
                 <td>${escapeHtml(p.contact || 'N/A')}</td>
-                <td>${(Object.keys(p.forms || {}).length ? Object.keys(p.forms) : [p.formType]).filter(Boolean).map(f => `<span class="badge badge-info" style="display:inline-block; margin:1px; background:#e3f2fd; color:#1e4d92; padding:4px 8px; border-radius:4px; font-size:0.75rem;">${escapeHtml(f)}</span>`).join(' ')}</td>
+                <td>${(Object.keys(p.forms || {}).length ? Object.keys(p.forms) : [p.formType]).filter(Boolean).map(f => `<span class="badge badge-info" style="display:inline-block; margin:1px; background:var(--accent-tint); color:var(--accent); padding:4px 8px; border-radius:4px; font-size:0.75rem;">${escapeHtml(f)}</span>`).join(' ')}</td>
                 <td>${escapeHtml(currentViewingDate)}</td>
-                <td><span style="color: #2e7d32; font-weight: bold;">SUBMITTED</span></td>
+                <td><span class="q-status q-status-SERVED">Submitted</span></td>
                 <td>
-                    <button class="btn primary-btn" style="padding: 5px 10px; font-size: 0.7rem;" onclick="viewPatientRecord(${id})">VIEW</button>
+                    <button type="button" class="btn q-btn q-btn-outline" onclick="viewPatientRecord(${id})">View</button>
                 </td>
             </tr>
         `;
@@ -1692,14 +2084,14 @@ async function saveFormRecord(payload) {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-            alert(data.error || "The record was not saved.");
+            notify(data.error || "The record was not saved.", 'error');
             return null;
         }
         await updateTableUI();
         return data;
     } catch (err) {
         console.error(err);
-        alert("Could not reach the server - the record was not saved. Please try again.");
+        notify("Could not reach the server. The record was not saved; please try again.", 'error');
         return null;
     }
 }
@@ -1735,7 +2127,7 @@ document.querySelector('.case-form').addEventListener('submit', async function (
     const form = this;
     const caseNo = document.getElementById('case-num').value.trim();
     if (!linkedRecordId && !caseNo) {
-        alert("Please enter the Hospital Case #, or open this form from the patient's profile.");
+        notify("Enter the Hospital Case #, or open this form from the patient's profile.", 'error');
         return;
     }
     if (!linkedRecordId) currentViewingDate = getTodayString();
@@ -1755,7 +2147,7 @@ document.querySelector('.case-form').addEventListener('submit', async function (
         formData: serializeForm(form)
     }));
     if (saved) {
-        alert("Record Saved" + (saved.caseNo ? " for Case #" + saved.caseNo : "."));
+        notify("Case Investigation saved" + (saved.caseNo ? " for Case #" + saved.caseNo + "." : "."), 'success');
         clearFormAfterSave(form);
     }
 });
@@ -1765,7 +2157,7 @@ document.querySelector('.pedia-form').addEventListener('submit', async function 
     const form = this;
     const caseNo = document.getElementById('pedia-case-num').value.trim();
     if (!linkedRecordId && !caseNo) {
-        alert("Please enter the Hospital Case #, or open this form from the patient's profile.");
+        notify("Enter the Hospital Case #, or open this form from the patient's profile.", 'error');
         return;
     }
     const saved = await saveFormRecord(compact({
@@ -1782,7 +2174,7 @@ document.querySelector('.pedia-form').addEventListener('submit', async function 
         formData: serializeForm(form)
     }));
     if (saved) {
-        alert("Pedia Record Saved.");
+        notify("Pedia record saved.", 'success');
         clearFormAfterSave(form);
     }
 });
@@ -1792,7 +2184,7 @@ document.querySelector('#tab-childhealth .case-form').addEventListener('submit',
     const form = this;
     const caseNo = document.getElementById('child-case-num').value.trim();
     if (!linkedRecordId && !caseNo) {
-        alert("Please enter the Hospital Case #, or open this form from the patient's profile.");
+        notify("Enter the Hospital Case #, or open this form from the patient's profile.", 'error');
         return;
     }
     const saved = await saveFormRecord(compact({
@@ -1807,21 +2199,43 @@ document.querySelector('#tab-childhealth .case-form').addEventListener('submit',
         formData: serializeForm(form)
     }));
     if (saved) {
-        alert("Child Health Record Saved.");
+        notify("Child Health record saved.", 'success');
         clearFormAfterSave(form);
     }
 });
 
+// Admin only. The record is hidden from every list, not erased: the server
+// keeps a full copy with who removed it, when, and why.
 async function deletePatientRecord(id) {
-    if (!confirm("Are you sure?")) return;
+    const rec = ((patientFormDataByDate[currentViewingDate] || {})[id] || {}).details || {};
+    const name = [rec.lastName, rec.firstName].filter(Boolean).join(', ') || 'this patient';
+    const answer = await askConfirm({
+        title: `Remove the record for ${name}?`,
+        message: 'It disappears from Patient Records and the Summary. A copy is kept in the audit log, and its case number can be used again.',
+        reasons: ['Duplicate record', 'Wrong patient', 'Test entry'],
+        reasonRequired: true,
+        confirmLabel: 'Remove record',
+        danger: true
+    });
+    if (!answer) return;
     try {
-        const res = await fetch(`/api/records/${id}`, { method: 'DELETE' });
-        if (!res.ok) throw new Error("Delete failed");
+        const res = await fetch(`/api/records/${id}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason: answer.reason })
+        });
+        if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            notify(res.status === 403 ? 'Only an administrator can remove patient records.' : (data.error || 'The record was not removed.'), 'error');
+            return;
+        }
+        if (patientFormDataByDate[currentViewingDate]) delete patientFormDataByDate[currentViewingDate][id];
+        notify(`Record for ${name} removed.`, 'success');
         await updateTableUI();
         await updateSummaryTableUI();
     } catch (err) {
         console.error(err);
-        alert("Could not reach the server - the record was not deleted. Please try again.");
+        notify("Could not reach the server. The record was not removed.", 'error');
     }
 }
 
@@ -1842,13 +2256,14 @@ async function viewPatientRecord(id) {
             rec = mapRecord(await res.json());
         } catch (err) {
             console.error(err);
-            alert("Could not load this patient's record.");
+            notify("Could not load this patient's record. Check the connection and try again.", 'error');
             return;
         }
     }
     currentProfileId = rec.id;
+    currentProfileUpdatedAt = rec.updatedAt || null;
 
-    const tabs = ['overview', 'records', 'forms', 'pedia', 'childhealth', 'checkup', 'single-record', 'summary'];
+    const tabs =['overview', 'records', 'forms', 'pedia', 'childhealth', 'checkup', 'single-record', 'summary'];
     tabs.forEach(tab => { const el = document.getElementById('tab-' + tab) || document.getElementById(tab + '-section'); if (el) el.style.display = 'none'; });
 
     setProfileTitle(rec);
@@ -1877,7 +2292,7 @@ async function viewPatientRecord(id) {
         if (span) {
             const saved = !!(rec.forms && rec.forms[formType]);
             span.innerText = saved ? '✔ Saved' : '';
-            span.style.color = '#2e7d32';
+            span.style.color = 'var(--success)';
             span.style.fontWeight = 'bold';
             span.style.fontSize = '0.75rem';
         }
@@ -1909,15 +2324,26 @@ async function saveProfile() {
                 weight: val('viewWeight'),
                 height: val('viewHeight'),
                 chiefComplaint: val('viewComplaint'),
-                diagnosis: val('viewDiagnosis')
+                diagnosis: val('viewDiagnosis'),
+                expectedUpdatedAt: currentProfileUpdatedAt
             })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-            alert(data.error || "Could not save the profile.");
+            if (data.stale) {
+                // Someone else saved first: never overwrite their work silently.
+                status.innerText = 'Not saved';
+                notify(data.error, 'error', {
+                    action: { label: 'Reload record', run: () => reloadProfileFromServer(currentProfileId) },
+                    duration: 0
+                });
+            } else {
+                notify(data.error || "Could not save the profile.", 'error');
+            }
             return;
         }
         const rec = mapRecord(data);
+        currentProfileUpdatedAt = rec.updatedAt || null;
         if (!patientFormDataByDate[currentViewingDate]) patientFormDataByDate[currentViewingDate] = {};
         patientFormDataByDate[currentViewingDate][rec.id] = { details: rec };
         document.getElementById('viewCaseNum').value = rec.caseNo;
@@ -1928,8 +2354,17 @@ async function saveProfile() {
         updateSummaryTableUI();
     } catch (err) {
         console.error(err);
-        alert("Could not reach the server - the profile was not saved. Please try again.");
+        notify("Could not reach the server. The profile was not saved; your changes are still on screen.", 'error');
     }
+}
+
+let currentProfileUpdatedAt = null;
+
+// Drops the cached copy and shows the record as it is now on the server.
+async function reloadProfileFromServer(id) {
+    if (!id) return;
+    Object.values(patientFormDataByDate).forEach(day => { if (day && day[id]) delete day[id]; });
+    await viewPatientRecord(id);
 }
 
 function backToRecords() { switchTab('records'); }

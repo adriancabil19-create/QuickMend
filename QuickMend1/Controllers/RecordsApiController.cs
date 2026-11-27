@@ -28,6 +28,33 @@ namespace QuickMend1.Controllers
         private static string? Clean(string? value) =>
             string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+        private string? CurrentUser =>
+            User.Identity?.Name is { } name ? (name.Length > 50 ? name[..50] : name) : null;
+
+        // Snapshot of the record before a change, for the audit table.
+        private void Audit(PatientRecord before, string action, string? reason = null)
+        {
+            _db.PatientRecordAudits.Add(new PatientRecordAudit
+            {
+                RecordId = before.Id,
+                Action = action,
+                By = CurrentUser,
+                At = DateTime.Now,
+                Reason = reason is { Length: > 255 } ? reason[..255] : reason,
+                Before = System.Text.Json.JsonSerializer.Serialize(before)
+            });
+        }
+
+        // The profile page sends back the UpdatedAt it loaded. If someone
+        // else saved in between, the save is refused instead of silently
+        // erasing their changes. Compared to the second (MySQL DATETIME).
+        private static bool ChangedSince(PatientRecord record, DateTime? loadedUpdatedAt) =>
+            loadedUpdatedAt.HasValue &&
+            Math.Abs((record.UpdatedAt - loadedUpdatedAt.Value).TotalSeconds) >= 1;
+
+        private const string ChangedByOtherMessage =
+            "Someone else saved this patient's record after you opened it. Reload the record to see their changes, then enter yours again.";
+
         private static bool TryParseServiceDate(string? value, out DateTime date)
         {
             if (string.IsNullOrWhiteSpace(value))
@@ -73,7 +100,12 @@ namespace QuickMend1.Controllers
 
             // Every field of the form that was saved (JSON array text)
             public string? FormData { get; set; }
+
+            // UpdatedAt of the record when the form was opened (optional).
+            public DateTime? ExpectedUpdatedAt { get; set; }
         }
+
+        private const int MaxFormDataLength = 200_000;
 
         [HttpPost]
         public async Task<IActionResult> Upsert([FromBody] UpsertRecordRequest req)
@@ -81,12 +113,18 @@ namespace QuickMend1.Controllers
             var caseNo = Clean(req.CaseNo);
             if (!TryParseServiceDate(req.ServiceDate, out var date))
                 return BadRequest(new { error = "Service date must use the yyyy-MM-dd format." });
+            if (req.FormType is { Length: > 50 })
+                return BadRequest(new { error = "Form type is too long." });
+            if (req.FormData is { Length: > MaxFormDataLength })
+                return BadRequest(new { error = "This form is too large to save." });
 
             PatientRecord? existing = null;
             if (req.Id.HasValue)
             {
                 existing = await _db.PatientRecords.FirstOrDefaultAsync(r => r.Id == req.Id.Value);
                 if (existing == null) return NotFound(new { error = "Patient record not found." });
+                if (ChangedSince(existing, req.ExpectedUpdatedAt))
+                    return Conflict(new { error = ChangedByOtherMessage, stale = true });
             }
             else
             {
@@ -106,11 +144,15 @@ namespace QuickMend1.Controllers
                 };
                 _db.PatientRecords.Add(existing);
             }
-            else if (caseNo != null && caseNo != existing.CaseNo)
+            else
             {
-                if (await _db.PatientRecords.AnyAsync(r => r.CaseNo == caseNo && r.ServiceDate == existing.ServiceDate && r.Id != existing.Id))
-                    return Conflict(new { error = CaseNoTakenMessage });
-                existing.CaseNo = caseNo;
+                Audit(existing, "form-save", string.IsNullOrEmpty(req.FormType) ? null : req.FormType);
+                if (caseNo != null && caseNo != existing.CaseNo)
+                {
+                    if (await _db.PatientRecords.AnyAsync(r => r.CaseNo == caseNo && r.ServiceDate == existing.ServiceDate && r.Id != existing.Id))
+                        return Conflict(new { error = CaseNoTakenMessage });
+                    existing.CaseNo = caseNo;
+                }
             }
 
             if (!string.IsNullOrEmpty(req.FormType)) existing.FormType = req.FormType;
@@ -142,6 +184,7 @@ namespace QuickMend1.Controllers
                 existing.FormData = all.ToJsonString();
             }
             existing.UpdatedAt = DateTime.Now;
+            existing.UpdatedBy = CurrentUser;
 
             try { await _db.SaveChangesAsync(); }
             catch (DbUpdateException) { return Conflict(new { error = CaseNoTakenMessage }); }
@@ -168,6 +211,9 @@ namespace QuickMend1.Controllers
             public string? Height { get; set; }
             public string? ChiefComplaint { get; set; }
             public string? Diagnosis { get; set; }
+
+            // UpdatedAt of the record when the profile was opened.
+            public DateTime? ExpectedUpdatedAt { get; set; }
         }
 
         [HttpPut("{id:int}")]
@@ -175,6 +221,9 @@ namespace QuickMend1.Controllers
         {
             var record = await _db.PatientRecords.FirstOrDefaultAsync(r => r.Id == id);
             if (record == null) return NotFound(new { error = "Patient record not found." });
+            if (ChangedSince(record, req.ExpectedUpdatedAt))
+                return Conflict(new { error = ChangedByOtherMessage, stale = true });
+            Audit(record, "profile-save");
 
             var caseNo = Clean(req.CaseNo);
             if (caseNo != null && caseNo != record.CaseNo)
@@ -197,6 +246,7 @@ namespace QuickMend1.Controllers
             record.ChiefComplaint = Clean(req.ChiefComplaint);
             record.Diagnosis = Clean(req.Diagnosis);
             record.UpdatedAt = DateTime.Now;
+            record.UpdatedBy = CurrentUser;
 
             try { await _db.SaveChangesAsync(); }
             catch (DbUpdateException) { return Conflict(new { error = CaseNoTakenMessage }); }
@@ -225,17 +275,33 @@ namespace QuickMend1.Controllers
             return Ok(record);
         }
 
-        // DELETE /api/records/12
-        [HttpDelete("{id:int}")]
-        public async Task<IActionResult> Delete(int id)
+        public class DeleteRecordRequest
         {
+            public string? Reason { get; set; }
+        }
+
+        // DELETE /api/records/12  { "reason": "Duplicate of #34" }
+        // Admin only, with a reason. The record is hidden, not erased: the
+        // full record is kept in patient_record_audit. Its case number is
+        // released so the same number can be entered again on a new record.
+        [HttpDelete("{id:int}")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> Delete(int id, [FromBody] DeleteRecordRequest? req)
+        {
+            var reason = Clean(req?.Reason);
+            if (reason == null)
+                return BadRequest(new { error = "Enter the reason this record is being removed." });
             var record = await _db.PatientRecords.FirstOrDefaultAsync(r => r.Id == id);
             if (record == null) return NotFound();
 
+            Audit(record, "delete", reason);
             record.IsDeleted = true;
             record.DeletedAt = DateTime.Now;
-            record.DeletedBy = User.Identity?.Name;
+            record.DeletedBy = CurrentUser;
+            record.DeletedReason = reason.Length > 255 ? reason[..255] : reason;
+            record.CaseNo = null;
             record.UpdatedAt = DateTime.Now;
+            record.UpdatedBy = CurrentUser;
             await _db.SaveChangesAsync();
             return Ok();
         }

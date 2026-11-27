@@ -1,4 +1,4 @@
-﻿
+
 
 namespace QuickMend1.Models
 {
@@ -43,5 +43,20 @@ namespace QuickMend1.Models
         public bool IsDeleted { get; set; }
         public DateTime? DeletedAt { get; set; }
         public string? DeletedBy { get; set; }
+        public string? DeletedReason { get; set; }
+        public string? UpdatedBy { get; set; }
+    }
+
+    // One row per save or delete of a patient record, holding the record as
+    // it was before the change, so an overwritten diagnosis can be traced.
+    public class PatientRecordAudit
+    {
+        public long Id { get; set; }
+        public int RecordId { get; set; }
+        public string Action { get; set; } = "";
+        public string? By { get; set; }
+        public DateTime At { get; set; }
+        public string? Reason { get; set; }
+        public string? Before { get; set; }
     }
 }

@@ -1,16 +1,29 @@
 (() => {
     const nowServing = document.getElementById('monitorNowServing');
+    const nowCard = document.querySelector('.monitor-now-card');
     const nextList = document.getElementById('monitorNextList');
     const dateLabel = document.getElementById('monitorDate');
     const connectionStatus = document.getElementById('monitorConnectionStatus');
     const fullscreenButton = document.getElementById('monitorFullscreen');
+    const soundButton = document.getElementById('monitorSound');
     let requestInProgress = false;
     let lastUpdated = null;
+    let lastServing = null;
+    let soundOn = false;
+    let audio = null;
 
-    function today() {
-        const now = new Date();
-        const pad = value => String(value).padStart(2, '0');
-        return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    // The server decides "today" (Asia/Manila); the display's own clock may
+    // be wrong. The date parameter is only kept for the proxy's format check.
+    function requestDate() {
+        return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+    }
+    const timeFmt = { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' };
+
+    function tag(text, className) {
+        const span = document.createElement('span');
+        span.className = 'monitor-tag' + (className ? ' ' + className : '');
+        span.textContent = text;
+        return span;
     }
 
     function showNext(items) {
@@ -18,69 +31,111 @@
         if (!items.length) {
             const empty = document.createElement('li');
             empty.className = 'monitor-empty';
-            empty.textContent = 'No patients are waiting to be called.';
+            empty.textContent = 'No one is waiting to be called.';
             nextList.appendChild(empty);
             return;
         }
-
         items.forEach((ticket, index) => {
             const item = document.createElement('li');
             const position = document.createElement('span');
             const number = document.createElement('strong');
+            const tags = document.createElement('span');
             position.className = 'monitor-position';
-            position.textContent = String(index + 1).padStart(2, '0');
+            position.textContent = String(index + 1);
+            number.className = 'monitor-next-number';
             number.textContent = ticket.queueNum;
-            item.append(position, number);
+            tags.className = 'monitor-tags';
+            if (ticket.priority) tags.appendChild(tag('Priority', 'monitor-tag-priority'));
+            if (ticket.appointment) tags.appendChild(tag(ticket.appointment));
+            item.append(position, number, tags);
             nextList.appendChild(item);
         });
+    }
+
+    // A short two-note chime, only after staff turn sound on (browsers block
+    // audio until someone interacts with the page).
+    function chime() {
+        if (!soundOn) return;
+        try {
+            audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+            const now = audio.currentTime;
+            [[880, 0], [660, 0.28]].forEach(([freq, offset]) => {
+                const osc = audio.createOscillator();
+                const gain = audio.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = freq;
+                gain.gain.setValueAtTime(0.0001, now + offset);
+                gain.gain.exponentialRampToValueAtTime(0.35, now + offset + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.6);
+                osc.connect(gain).connect(audio.destination);
+                osc.start(now + offset);
+                osc.stop(now + offset + 0.65);
+            });
+        } catch (error) { console.error(error); }
+    }
+
+    function showServing(value) {
+        const none = !value || value === '--';
+        // Before the first call of the day, say so instead of showing dashes.
+        nowServing.textContent = none ? 'No one called yet' : value;
+        nowServing.classList.toggle('is-empty', none);
+        if (lastServing !== null && value && value !== '--' && value !== lastServing) {
+            // Restart the highlight so a patient who looked away notices.
+            nowCard.classList.remove('is-new');
+            void nowCard.offsetWidth;
+            nowCard.classList.add('is-new');
+            chime();
+        }
+        lastServing = value || '--';
     }
 
     async function refresh() {
         if (requestInProgress) return;
         requestInProgress = true;
         try {
-            const response = await fetch(`/api/live-queue?date=${encodeURIComponent(today())}`, {
-                cache: 'no-store'
-            });
+            const response = await fetch(`/api/live-queue?date=${encodeURIComponent(requestDate())}`, { cache: 'no-store' });
             if (!response.ok) throw new Error('Queue monitor request failed.');
             const data = await response.json();
-            const date = new Date(`${data.serviceDate}T00:00:00`);
-            nowServing.textContent = data.nowServing || '--';
-            dateLabel.textContent = date.toLocaleDateString(undefined, {
-                weekday: 'long',
-                month: 'long',
-                day: 'numeric',
-                year: 'numeric'
+            showServing(data.nowServing);
+            const date = new Date(`${data.serviceDate}T12:00:00+08:00`);
+            dateLabel.textContent = date.toLocaleDateString('en-PH', {
+                weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila'
             });
             showNext(Array.isArray(data.next) ? data.next : []);
             lastUpdated = new Date();
-            connectionStatus.textContent = `Live · Updated ${lastUpdated.toLocaleTimeString([], {
-                hour: 'numeric',
-                minute: '2-digit'
-            })}`;
+            connectionStatus.textContent = `Live · updated ${lastUpdated.toLocaleTimeString('en-PH', timeFmt)}`;
             connectionStatus.classList.remove('monitor-error');
         } catch (error) {
             console.error(error);
             connectionStatus.textContent = lastUpdated
-                ? `Connection lost · Showing queue from ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
-                : 'Unable to load the live queue. Retrying…';
+                ? `Connection lost · showing the queue from ${lastUpdated.toLocaleTimeString('en-PH', timeFmt)}. Retrying…`
+                : 'Cannot reach the queue yet. Retrying…';
             connectionStatus.classList.add('monitor-error');
         } finally {
             requestInProgress = false;
         }
     }
 
+    soundButton.addEventListener('click', () => {
+        soundOn = !soundOn;
+        soundButton.setAttribute('aria-pressed', String(soundOn));
+        soundButton.textContent = soundOn ? 'Sound on' : 'Sound off';
+        if (soundOn) chime();
+    });
+
     fullscreenButton.addEventListener('click', async () => {
         try {
-            if (document.fullscreenElement) {
-                await document.exitFullscreen();
-            } else if (document.documentElement.requestFullscreen) {
-                await document.documentElement.requestFullscreen();
-            }
+            if (document.fullscreenElement) await document.exitFullscreen();
+            else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
         } catch (error) {
             console.error(error);
-            connectionStatus.textContent = 'Full screen is unavailable in this browser.';
+            connectionStatus.textContent = 'Full screen is not available in this browser.';
         }
+    });
+    // In full screen the controls are hidden; press Esc to leave.
+    document.addEventListener('fullscreenchange', () => {
+        document.body.classList.toggle('is-fullscreen', !!document.fullscreenElement);
+        fullscreenButton.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
     });
 
     refresh();

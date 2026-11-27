@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using QuickMend1.Models;
 
 namespace QuickMend1.Data
@@ -11,6 +11,8 @@ namespace QuickMend1.Data
         public DbSet<QueueTicket> QueueTickets => Set<QueueTicket>();
         public DbSet<PatientRecord> PatientRecords => Set<PatientRecord>();
         public DbSet<StaffUser> StaffUsers => Set<StaffUser>();
+        public DbSet<QueueTicketEvent> QueueTicketEvents => Set<QueueTicketEvent>();
+        public DbSet<PatientRecordAudit> PatientRecordAudits => Set<PatientRecordAudit>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -34,6 +36,42 @@ namespace QuickMend1.Data
                 e.Property(x => x.StatusUpdatedBy).HasColumnName("status_updated_by").HasMaxLength(50);
                 e.Property(x => x.StatusNote).HasColumnName("status_note").HasMaxLength(255);
                 e.Property(x => x.Status).HasMaxLength(16);
+                e.Property(x => x.QueuedAt).HasColumnName("queued_at");
+                e.Property(x => x.PriorityVerified).HasColumnName("priority_verified");
+                e.Property(x => x.PriorityVerifiedBy).HasColumnName("priority_verified_by").HasMaxLength(50);
+            });
+
+            modelBuilder.Entity<QueueTicketEvent>(e =>
+            {
+                e.ToTable("queue_ticket_events");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.TicketId).HasColumnName("ticket_id");
+                e.Property(x => x.QueueNum).HasColumnName("queue_num").HasMaxLength(10);
+                e.Property(x => x.ServiceDate).HasColumnName("service_date").HasColumnType("date");
+                e.Property(x => x.Action).HasColumnName("action").HasMaxLength(32);
+                e.Property(x => x.FromStatus).HasColumnName("from_status").HasMaxLength(16);
+                e.Property(x => x.ToStatus).HasColumnName("to_status").HasMaxLength(16);
+                e.Property(x => x.OldTime).HasColumnName("old_time");
+                e.Property(x => x.NewTime).HasColumnName("new_time");
+                e.Property(x => x.Note).HasColumnName("note").HasMaxLength(255);
+                e.Property(x => x.By).HasColumnName("by_user").HasMaxLength(50);
+                e.Property(x => x.At).HasColumnName("at");
+                e.HasIndex(x => x.TicketId);
+            });
+
+            modelBuilder.Entity<PatientRecordAudit>(e =>
+            {
+                e.ToTable("patient_record_audit");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.RecordId).HasColumnName("record_id");
+                e.Property(x => x.Action).HasColumnName("action").HasMaxLength(16);
+                e.Property(x => x.By).HasColumnName("by_user").HasMaxLength(50);
+                e.Property(x => x.At).HasColumnName("at");
+                e.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(255);
+                e.Property(x => x.Before).HasColumnName("before_json").HasColumnType("longtext");
+                e.HasIndex(x => x.RecordId);
             });
 
             modelBuilder.Entity<PatientRecord>(e =>
@@ -67,6 +105,8 @@ namespace QuickMend1.Data
                 e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
                 e.Property(x => x.DeletedAt).HasColumnName("deleted_at");
                 e.Property(x => x.DeletedBy).HasColumnName("deleted_by");
+                e.Property(x => x.DeletedReason).HasColumnName("deleted_reason").HasMaxLength(255);
+                e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(50);
                 e.HasIndex(x => new { x.ServiceDate, x.CaseNo }).IsUnique();
                 e.HasQueryFilter(x => !x.IsDeleted);
             });
@@ -85,6 +125,7 @@ namespace QuickMend1.Data
                 e.Property(x => x.Role).HasColumnName("role");
                 e.Property(x => x.IsActive).HasColumnName("is_active");
                 e.Property(x => x.CreatedAt).HasColumnName("created_at");
+                e.Property(x => x.SecurityStamp).HasColumnName("security_stamp").HasMaxLength(64);
                 e.HasIndex(x => x.Username).IsUnique();
             });
         }

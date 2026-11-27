@@ -26,7 +26,7 @@ QuickMend/
 1. Install the .NET 10 SDK.
 2. Start MySQL/MariaDB on port `3306`.
 3. Import `database/quickmend_schema.sql`.
-4. If there are no staff users yet, set a one-time bootstrap administrator password (at least 8 characters, letters and numbers only):
+4. If there are no staff users yet, set a one-time bootstrap administrator password (at least 10 characters; any letters, numbers, spaces or symbols):
 
 ```powershell
 $env:InitialAdmin__Username = "admin"
@@ -58,7 +58,7 @@ For hosted environments:
 ```text
 ConnectionStrings__QuickMend=<provider connection string>
 InitialAdmin__Username=<first administrator username>
-InitialAdmin__Password=<at least 8 letters/numbers>
+InitialAdmin__Password=<at least 10 characters>
 ```
 
 Use a least-privilege database account. Production startup rejects a blank
@@ -71,7 +71,13 @@ schema upgrades.
 
 ## Registration types
 
-- **I'm at the clinic** creates a same-day walk-in queue ticket.
+- **I'm at the clinic** creates a same-day walk-in queue ticket. This only
+  works on the clinic's **registration kiosk**: a PC or tablet signed in with
+  a staff account whose role is **Kiosk** (create it under Staff accounts).
+  On any other device the button tells the patient to use the kiosk, so
+  nobody can take a place in line from home. The kiosk shows only the
+  patient screens, clears a half-filled form after 2 minutes, and is turned
+  off from the small link under the card.
 - **Plan a future visit** submits a request for a visit **date**. The
   receptionist calls the patient on their contact number, agrees on a time and
   confirms the request with that appointment time.
@@ -89,7 +95,25 @@ lists and "now serving" on the display.
 | Walk-in | In line → Served, or No-show / Cancelled |
 | Online | To confirm → receptionist sets the time (Set time & confirm) or Declines → Checked in on arrival → Served, or No-show / Cancelled |
 
-A no-show or cancelled patient who comes back can be **re-queued** the same day.
+A no-show or cancelled patient who comes back can be **put back in line**
+the same day (they join the end of the line).
+
+**Priority is verified, not self-declared.** A patient who selects Senior
+Citizen, PWD or Pregnant shows **Check ID** in the lists and is queued as
+Regular until the receptionist presses **Verify ID** (or **Not eligible**,
+which keeps them as Regular). The server also refuses Senior Citizen when the
+date of birth shows an age under 60.
+
+**Calling.** After CALL / CALL NEXT the patient appears under **Recently
+called** with **Undo call** (10 minutes; they keep their original place) and
+**Didn't come in** (recorded as a no-show instead of served).
+
+**History.** Every queue change (registration, confirm, time change, check-in,
+call, undo, no-show, cancel, priority check, end-of-day close) is written to
+the insert-only `queue_ticket_events` table; open it from **Find a patient →
+History**. Tickets still open when their day ends are closed automatically
+(requests never confirmed → Cancelled "Expired"; bookings never checked in or
+patients never called → No-show).
 Every change stores who made it, when, and the reason.
 
 The receptionist sees each patient's contact number and reason for visit,
@@ -118,6 +142,24 @@ Staff can still press **CALL** on a specific row to serve out of order.
 **Find patient** searches by family name, first name or ticket number (last 7
 days and upcoming bookings) and can check in or reprint a lost ticket.
 Nurses and doctors see the queue read-only.
+
+**Patient records** keep a full copy of the record before every save and
+delete in `patient_record_audit`. If two people edit the same profile, the
+second save is refused with a "reload" message instead of silently erasing the
+first person's changes. Only an Admin can remove a record, and a reason is
+required.
+
+**Sessions.** A staff screen locks after 15 minutes without use and needs the
+same account's password to unlock. Resetting a password signs out every
+session opened with the old one. After 10 failed sign-ins an account is
+locked for 15 minutes.
+
+**Registration limits.** Anonymous online requests are limited to 5 per
+device per 10 minutes, one active ticket per patient per day, at most 60 days
+ahead, with an 11-digit 09 mobile number.
+
+**Language.** The patient screens have an English / Filipino switch. Have
+clinic staff review the Filipino wording before real use.
 The **Live Monitor** opens the separate queue-monitor service. It shows the
 latest ticket called and the next five patients in the same combined order
 used by **CALL NEXT**; it does not display patient names or reasons.
@@ -158,7 +200,7 @@ For a demo deployment:
    enable this when the app is reachable through Railway's trusted ingress;
    do not expose the container directly.
 5. Configure `InitialAdmin__Username` and a unique
-   `InitialAdmin__Password` of at least 8 letters/numbers for the first start.
+   `InitialAdmin__Password` of at least 10 characters for the first start.
    Remove `InitialAdmin__Password` and its `INITIAL_ADMIN_PASSWORD` source
    variable once the first admin has been created.
 6. Add a public domain to the account/app service. Keep the database private.

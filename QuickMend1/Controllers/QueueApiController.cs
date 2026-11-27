@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using MySqlConnector;
@@ -102,9 +103,83 @@ namespace QuickMend1.Controllers
         {
             if (!DateTime.TryParseExact(bday, "yyyy-MM-dd", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var d)) return null;
-            if (d.Date > DateTime.Today) return null;
+            if (d.Date > DateTime.Today || d.Date < DateTime.Today.AddYears(-130)) return null;
             return d.ToString("yyyy-MM-dd");
         }
+
+        // Online requests can be made at most this far ahead.
+        private const int MaxDaysAhead = 60;
+        private const int SeniorCitizenAge = 60;
+        private static readonly System.Text.RegularExpressions.Regex MobileNumber =
+            new(@"^09\d{9}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        // The registration forms require these fields; the server enforces
+        // the same rules so a script cannot skip them. Returns an error
+        // message, or null when the request is valid.
+        private static string? ValidateRegistration(NewTicketRequest req)
+        {
+            var (last, first, _) = ResolveName(req);
+            if (last == "" || first == "")
+                return "Last name and first name are required.";
+            if (!ValidPatientCategories.Contains(req.PatientCategory))
+                return "Choose a valid patient category.";
+            var bday = CleanBday(req.Bday);
+            if (bday == null)
+                return "Enter a valid date of birth.";
+            if (req.Gender is not ("Male" or "Female"))
+                return "Choose the patient's sex.";
+            var contact = (req.Contact ?? "").Replace(" ", "").Replace("-", "");
+            if (!MobileNumber.IsMatch(contact))
+                return "Enter an 11-digit mobile number that starts with 09, for example 09171234567.";
+            req.Contact = contact;
+            if (string.IsNullOrWhiteSpace(req.Address))
+                return "Enter the patient's address.";
+            if (string.IsNullOrWhiteSpace(req.ReasonForVisit))
+                return "Enter the reason for the visit.";
+            if (req.PatientCategory == "Senior Citizen" && int.TryParse(ComputeAge(bday), out var age) && age < SeniorCitizenAge)
+                return $"Senior Citizen priority is for patients aged {SeniorCitizenAge} or older. Check the date of birth or choose another type.";
+            return null;
+        }
+
+        // One active ticket per patient per day: the same name cannot hold
+        // two places in line (or flood the request list) at once.
+        private async Task<QueueTicket?> FindActiveDuplicateAsync(NewTicketRequest req, DateTime serviceDate)
+        {
+            var (last, first, middle) = ResolveName(req);
+            var displayName = DisplayName(last, first, middle);
+            var active = new List<string> { Pending, Confirmed, Waiting };
+            return await _db.QueueTickets.AsNoTracking()
+                .Where(t => t.ServiceDate == serviceDate && t.PatientName == displayName && active.Contains(t.Status))
+                .FirstOrDefaultAsync();
+        }
+
+        private static string DisplayName(string last, string first, string? middle)
+        {
+            var name = $"{last}, {first}" + (middle != null ? " " + middle : "");
+            return name.Length > 150 ? name.Substring(0, 150) : name;
+        }
+
+        // Priority ordering only applies once staff have verified the claim.
+        private static bool IsPriority(QueueTicket t) =>
+            t.PriorityVerified && PriorityCategories.Contains(t.PatientCategory);
+
+        private string? CurrentUser => Trunc(User.Identity?.Name, 50);
+
+        private static QueueTicketEvent NewEvent(QueueTicket t, string action, string? from, string? to, string? by, DateTime at,
+            string? note = null, TimeSpan? oldTime = null, TimeSpan? newTime = null) => new()
+        {
+            TicketId = t.Id,
+            QueueNum = t.QueueNum,
+            ServiceDate = t.ServiceDate,
+            Action = action,
+            FromStatus = from,
+            ToStatus = to,
+            OldTime = oldTime,
+            NewTime = newTime,
+            Note = Trunc(note, 255),
+            By = by,
+            At = at
+        };
 
         private static string? ComputeAge(string? cleanBday)
         {
@@ -115,15 +190,25 @@ namespace QuickMend1.Controllers
             return age < 0 ? null : age.ToString();
         }
 
+        // Walk-ins can only be registered from the clinic's signed-in kiosk
+        // (or by the receptionist). An anonymous phone at home cannot take a
+        // place in today's line before the patient has arrived.
+        // (The class-level Admin,Receptionist rule would also block the Kiosk
+        // role, so the role check is done here explicitly.)
         [HttpPost("walkin")]
         [AllowAnonymous]
+        [EnableRateLimiting("register")]
         public async Task<IActionResult> AddWalkIn([FromBody] NewTicketRequest req)
         {
-            var (last, first, _) = ResolveName(req);
-            if (last == "" || first == "")
-                return BadRequest(new { error = "Last name and first name are required." });
-            if (!ValidPatientCategories.Contains(req.PatientCategory))
-                return BadRequest(new { error = "Choose a valid patient category." });
+            if (User.Identity?.IsAuthenticated != true)
+                return Unauthorized(new { error = "Walk-in tickets can only be taken on the clinic's registration kiosk." });
+            if (!(User.IsInRole("Kiosk") || User.IsInRole("Receptionist") || User.IsInRole("Admin")))
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "This account cannot register walk-in patients." });
+            var invalid = ValidateRegistration(req);
+            if (invalid != null) return BadRequest(new { error = invalid });
+            var duplicate = await FindActiveDuplicateAsync(req, DateTime.Today);
+            if (duplicate != null)
+                return Conflict(new { error = $"This patient already has ticket {duplicate.QueueNum} for today. Ask the receptionist if the ticket was lost.", queueNum = duplicate.QueueNum });
             var ticket = await CreateTicketAsync("Walk-in", req);
 
             // How many patients CALL NEXT would serve before this one right
@@ -142,26 +227,38 @@ namespace QuickMend1.Controllers
                 ticket.Status,
                 ticket.ServiceDate,
                 ticket.CreatedAt,
-                ahead
+                ahead,
+                priorityPending = PriorityCategories.Contains(ticket.PatientCategory)
             });
         }
 
         [HttpPost("online")]
         [AllowAnonymous]
+        [EnableRateLimiting("register")]
         public async Task<IActionResult> AddOnline([FromBody] NewTicketRequest req)
         {
-            var (last, first, _) = ResolveName(req);
-            if (last == "" || first == "")
-                return BadRequest(new { error = "Last name and first name are required." });
-            if (!ValidPatientCategories.Contains(req.PatientCategory))
-                return BadRequest(new { error = "Choose a valid patient category." });
+            var invalid = ValidateRegistration(req);
+            if (invalid != null) return BadRequest(new { error = invalid });
             if (!DateTime.TryParseExact(req.PreferredDate, "yyyy-MM-dd", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var preferredDate) ||
-                preferredDate.Date < DateTime.Today)
-                return BadRequest(new { error = "Choose a valid visit date that is today or later." });
+                preferredDate.Date < DateTime.Today || preferredDate.Date > DateTime.Today.AddDays(MaxDaysAhead))
+                return BadRequest(new { error = $"Choose a visit date from today up to {MaxDaysAhead} days ahead." });
+            var duplicate = await FindActiveDuplicateAsync(req, preferredDate.Date);
+            if (duplicate != null)
+                return Conflict(new { error = $"A request for this patient on that date already exists ({duplicate.QueueNum}). The receptionist will call you about it.", queueNum = duplicate.QueueNum });
 
             var ticket = await CreateTicketAsync("Online", req);
-            return Ok(ticket);
+            // Only what the patient needs; staff fields stay private.
+            return Ok(new
+            {
+                ticket.QueueNum,
+                ticket.TicketType,
+                ticket.PatientCategory,
+                ticket.Status,
+                ticket.ServiceDate,
+                ticket.PreferredDate,
+                ticket.CreatedAt
+            });
         }
 
         private async Task<QueueTicket> CreateTicketAsync(string type, NewTicketRequest req)
@@ -210,10 +307,10 @@ namespace QuickMend1.Controllers
             }
 
             var (last, first, middle) = ResolveName(req);
-            var displayName = $"{last}, {first}" + (middle != null ? " " + middle : "");
-            if (displayName.Length > 150) displayName = displayName.Substring(0, 150);
+            var displayName = DisplayName(last, first, middle);
 
             var category = string.IsNullOrWhiteSpace(req.PatientCategory) ? "Regular" : req.PatientCategory;
+            var now = DateTime.Now;
 
             var ticket = new QueueTicket
             {
@@ -227,7 +324,9 @@ namespace QuickMend1.Controllers
                 ServiceDate = serviceDate,
                 PreferredDate = preferredDate,
                 PreferredTime = null, // no time slots; column kept for older tickets
-                CreatedAt = DateTime.Now
+                CreatedAt = now,
+                QueuedAt = type == "Online" ? null : now,
+                PriorityVerified = false
             };
             _db.QueueTickets.Add(ticket);
 
@@ -248,7 +347,7 @@ namespace QuickMend1.Controllers
                 FirstName = first,
                 MiddleName = middle,
                 Gender = Trunc(req.Gender, 20),
-                Age = Trunc(req.Age, 10) ?? ComputeAge(bday),
+                Age = ComputeAge(bday), // always from the date of birth, never the client's value
                 Bday = bday,
                 Contact = Trunc(req.Contact, 30),
                 Address = Trunc(req.Address, 255),
@@ -257,6 +356,10 @@ namespace QuickMend1.Controllers
                 UpdatedAt = DateTime.Now
             });
 
+            await _db.SaveChangesAsync();
+            _db.QueueTicketEvents.Add(NewEvent(ticket, "register", null, ticket.Status,
+                User.Identity?.IsAuthenticated == true ? CurrentUser : "patient", now,
+                PriorityCategories.Contains(category) ? $"Claims {category} priority (not yet verified)" : null));
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
             return ticket;
@@ -298,16 +401,19 @@ namespace QuickMend1.Controllers
         {
             if (!TryParseServiceDate(date, out var d))
                 return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
+            // The public (and the kiosk) may only read today's line.
+            if (!IsStaffReader() && d.Date != DateTime.Today)
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "Only today's queue is public." });
 
             var tickets = await _db.QueueTickets
                 .Where(t => t.ServiceDate == d && t.Status != Served)
                 .ToListAsync();
 
-            // Walk-in lane: priority patients first, then first come first served.
+            // Walk-in lane: verified priority patients first, then first come first served.
             var walkIn = tickets
                 .Where(t => t.TicketType == "Walk-in" && t.Status == Waiting)
-                .OrderBy(t => PriorityCategories.Contains(t.PatientCategory) ? 0 : 1)
-                .ThenBy(t => t.CreatedAt)
+                .OrderBy(t => IsPriority(t) ? 0 : 1)
+                .ThenBy(EffectiveQueueTime)
                 .ToList();
 
             // Online lane: checked-in patients first (by appointment time, or
@@ -325,9 +431,7 @@ namespace QuickMend1.Controllers
             // Logged-in staff (including the nurse's/doctor's read-only queue
             // panel) see names; the public display board only sees ticket
             // numbers of patients actually in line.
-            var isStaff = User.IsInRole("Admin") || User.IsInRole("Receptionist") ||
-                          User.IsInRole("Nurse") || User.IsInRole("Doctor");
-            if (!isStaff)
+            if (!IsStaffReader())
             {
                 return Ok(new
                 {
@@ -341,14 +445,42 @@ namespace QuickMend1.Controllers
                 .OrderByDescending(t => t.StatusUpdatedAt ?? t.CreatedAt)
                 .ToList();
 
+            // The last few patients called, so a mistaken call can be undone
+            // or a patient who did not come in can be marked as missed.
+            var recentlyCalled = await _db.QueueTickets.AsNoTracking()
+                .Where(t => t.ServiceDate == d && t.Status == Served && t.ServedAt != null)
+                .OrderByDescending(t => t.ServedAt)
+                .Take(5)
+                .ToListAsync();
+
             var details = await RegistrationDetailsAsync(tickets);
             return Ok(new
             {
                 walkIn = walkIn.Select(t => StaffView(t, details)),
                 online = online.Select(t => StaffView(t, details)),
-                closed = closed.Select(t => StaffView(t, details))
+                closed = closed.Select(t => StaffView(t, details)),
+                recentlyCalled = recentlyCalled.Select(t => new
+                {
+                    t.QueueNum,
+                    t.TicketType,
+                    t.PatientName,
+                    t.ServiceDate,
+                    t.ServedAt,
+                    t.StatusUpdatedBy,
+                    canUndo = t.ServedAt >= DateTime.Now - UndoCallWindow
+                }),
+                undoCallMinutes = (int)UndoCallWindow.TotalMinutes
             });
         }
+
+        // Signed-in clinical staff see names and any date; the kiosk and the
+        // public see ticket numbers for today only.
+        private bool IsStaffReader() =>
+            User.IsInRole("Admin") || User.IsInRole("Receptionist") ||
+            User.IsInRole("Nurse") || User.IsInRole("Doctor");
+
+        // How long after CALL the receptionist can still put the patient back.
+        private static readonly TimeSpan UndoCallWindow = TimeSpan.FromMinutes(10);
 
         // A seven-day date overview for staff monitoring online requests.
         // It returns counts only; patient details remain in the selected day's queue.
@@ -361,8 +493,11 @@ namespace QuickMend1.Controllers
                 return BadRequest(new { error = "Days must be between 1 and 31." });
 
             var endDate = startDate.Date.AddDays(days);
+            // Requests for days that have ended are closed by housekeeping
+            // and never count as waiting for confirmation.
+            var today = DateTime.Today;
             var pendingTotal = await _db.QueueTickets.AsNoTracking()
-                .CountAsync(t => t.TicketType == "Online" && t.Status == Pending);
+                .CountAsync(t => t.TicketType == "Online" && t.Status == Pending && t.ServiceDate >= today);
             var summary = await _db.QueueTickets.AsNoTracking()
                 .Where(t => t.TicketType == "Online" &&
                             t.ServiceDate >= startDate.Date && t.ServiceDate < endDate &&
@@ -430,6 +565,10 @@ namespace QuickMend1.Controllers
                 t.StatusUpdatedAt,
                 t.StatusUpdatedBy,
                 t.StatusNote,
+                t.QueuedAt,
+                t.PriorityVerified,
+                t.PriorityVerifiedBy,
+                priorityClaimed = PriorityCategories.Contains(t.PatientCategory),
                 contact = d.Contact,
                 reasonForVisit = d.Reason
             };
@@ -442,6 +581,8 @@ namespace QuickMend1.Controllers
         {
             if (!TryParseServiceDate(date, out var d))
                 return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
+            if (!IsStaffReader() && d.Date != DateTime.Today)
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "Only today's figures are public." });
 
             var day = await _db.QueueTickets
                 .Where(t => t.ServiceDate == d)
@@ -510,8 +651,10 @@ namespace QuickMend1.Controllers
         [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
         public async Task<IActionResult> GetLiveMonitor([FromQuery] string? date)
         {
-            if (!TryParseServiceDate(date, out var d))
-                return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
+            // Always today by the server's (Asia/Manila) clock. The display's
+            // own clock may be wrong, and other days are not public.
+            _ = date;
+            var d = DateTime.Today;
 
             var day = await _db.QueueTickets.AsNoTracking()
                 .Where(t => t.ServiceDate == d && (t.Status == Waiting || t.Status == Served))
@@ -522,9 +665,23 @@ namespace QuickMend1.Controllers
                 .Select(t => t.QueueNum)
                 .FirstOrDefault() ?? "--";
             var now = DateTime.Now;
+            // Ticket numbers only, plus why a ticket is placed where it is
+            // (verified priority, or an online appointment time), so people
+            // waiting can see the order is fair. No names or reasons.
             var next = OrderForCallNext(day.Where(t => t.Status == Waiting), now)
                 .Take(5)
-                .Select(t => new { t.QueueNum })
+                .Select(t =>
+                {
+                    var scheduled = t.TicketType == "Online" ? ScheduledAt(t) : null;
+                    var keepsSlot = scheduled != null && EffectiveQueueTime(t) == scheduled.Value;
+                    return new
+                    {
+                        t.QueueNum,
+                        lane = t.TicketType == "Online" ? "online" : "walk-in",
+                        priority = IsPriority(t),
+                        appointment = keepsSlot ? scheduled!.Value.ToString("h:mm tt", CultureInfo.InvariantCulture) : null
+                    };
+                })
                 .ToList();
 
             return Ok(new
@@ -594,7 +751,9 @@ namespace QuickMend1.Controllers
         //     not jump ahead of patients who were already here.
         private static DateTime EffectiveQueueTime(QueueTicket t)
         {
-            var joined = t.StatusUpdatedAt ?? t.CreatedAt; // check-in / re-queue time
+            // Check-in / re-queue time. QueuedAt is only set when the patient
+            // takes a place in line; older tickets fall back to the last status change.
+            var joined = t.QueuedAt ?? t.StatusUpdatedAt ?? t.CreatedAt;
             var scheduled = t.TicketType == "Online" ? ScheduledAt(t) : null;
             if (scheduled == null) return joined;
             return joined <= scheduled.Value + OnlineGracePeriod ? scheduled.Value : joined;
@@ -611,7 +770,7 @@ namespace QuickMend1.Controllers
         private static List<QueueTicket> OrderForCallNext(IEnumerable<QueueTicket> waiting, DateTime now) =>
             waiting
                 .OrderBy(t => EffectiveQueueTime(t) > now ? 1 : 0)
-                .ThenBy(t => PriorityCategories.Contains(t.PatientCategory) ? 0 : 1)
+                .ThenBy(t => IsPriority(t) ? 0 : 1)
                 .ThenBy(EffectiveQueueTime)
                 .ThenBy(t => t.CreatedAt)
                 .ToList();
@@ -651,9 +810,11 @@ namespace QuickMend1.Controllers
                 why = $"late for {scheduled.Value:h:mm tt} appointment - in line since {at}";
             else
                 why = $"{(t.TicketType == "Online" ? "online, checked in" : "walk-in")}, in line since {at}";
-            return PriorityCategories.Contains(t.PatientCategory) && eff <= now
-                ? $"Priority patient ({t.PatientCategory}); {why}"
-                : char.ToUpperInvariant(why[0]) + why.Substring(1);
+            if (IsPriority(t) && eff <= now)
+                return $"Priority patient ({t.PatientCategory}, verified); {why}";
+            if (PriorityCategories.Contains(t.PatientCategory) && !t.PriorityVerified)
+                why += $"; {t.PatientCategory} priority not verified yet, so queued as regular";
+            return char.ToUpperInvariant(why[0]) + why.Substring(1);
         }
 
         // POST /api/queue/call-next?date=2026-09-02
@@ -711,8 +872,10 @@ namespace QuickMend1.Controllers
                 return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
 
             var now = DateTime.Now;
-            var by = Trunc(User.Identity?.Name, 50);
+            var by = CurrentUser;
             var note = Trunc(req?.Note, 255);
+            if (serviceDate.Date < DateTime.Today || (serviceDate.Date == DateTime.Today && serviceDate.Date + time < now.AddMinutes(-OnlineGracePeriod.TotalMinutes)))
+                return BadRequest(new { error = "That appointment time has already passed. Choose a later time." });
             var changed = await _db.QueueTickets
                 .Where(t => t.QueueNum == queueNum && t.ServiceDate == serviceDate &&
                             t.TicketType == "Online" && t.Status == Pending)
@@ -722,6 +885,13 @@ namespace QuickMend1.Controllers
                     .SetProperty(t => t.StatusUpdatedAt, now)
                     .SetProperty(t => t.StatusUpdatedBy, by)
                     .SetProperty(t => t.StatusNote, note));
+            if (changed > 0)
+            {
+                var confirmed = await _db.QueueTickets.AsNoTracking()
+                    .FirstAsync(t => t.QueueNum == queueNum && t.ServiceDate == serviceDate);
+                _db.QueueTicketEvents.Add(NewEvent(confirmed, "confirm", Pending, Confirmed, by, now, note, null, time));
+                await _db.SaveChangesAsync();
+            }
 
             if (changed == 0)
             {
@@ -749,20 +919,26 @@ namespace QuickMend1.Controllers
                 return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
 
             var now = DateTime.Now;
-            var by = Trunc(User.Identity?.Name, 50);
+            var by = CurrentUser;
             var note = Trunc(string.IsNullOrWhiteSpace(req?.Note) ? $"Time changed to {DateTime.Today.Add(time):h:mm tt}" : req!.Note, 255);
-            var allowed = new List<string> { Confirmed, Waiting };
+            // Only appointments not yet checked in: changing the time of a
+            // patient already in line would move them past people waiting.
+            var before = await _db.QueueTickets.AsNoTracking()
+                .FirstOrDefaultAsync(t => t.QueueNum == queueNum && t.ServiceDate == d && t.TicketType == "Online" && t.Status == Confirmed);
+            if (before == null)
+                return Conflict(new { error = "Only confirmed appointments that have not checked in can be given a new time." });
             var changed = await _db.QueueTickets
-                .Where(t => t.QueueNum == queueNum && t.ServiceDate == d && t.TicketType == "Online" && allowed.Contains(t.Status))
+                .Where(t => t.Id == before.Id && t.Status == Confirmed && t.ScheduledTime == before.ScheduledTime)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(t => t.ScheduledTime, time)
                     .SetProperty(t => t.StatusNote, note)
-                    .SetProperty(t => t.StatusUpdatedBy, by));
-            // StatusUpdatedAt is left alone on purpose: for a checked-in patient
-            // it is their check-in time, which the call order depends on.
+                    .SetProperty(t => t.StatusUpdatedBy, by)
+                    .SetProperty(t => t.StatusUpdatedAt, now));
             if (changed == 0)
-                return Conflict(new { error = "Only confirmed online appointments can be given a new time." });
-            var updated = await _db.QueueTickets.AsNoTracking().FirstAsync(t => t.QueueNum == queueNum && t.ServiceDate == d);
+                return Conflict(new { error = "This appointment changed while you were editing it. Refresh and try again." });
+            _db.QueueTicketEvents.Add(NewEvent(before, "reschedule", Confirmed, Confirmed, by, now, note, before.ScheduledTime, time));
+            await _db.SaveChangesAsync();
+            var updated = await _db.QueueTickets.AsNoTracking().FirstAsync(t => t.Id == before.Id);
             return Ok(updated);
         }
 
@@ -776,7 +952,8 @@ namespace QuickMend1.Controllers
         [HttpPost("checkin/{queueNum}")]
         public Task<IActionResult> CheckIn(string queueNum, [FromQuery] string? date) =>
             ChangeStatusAsync(queueNum, date, new[] { Confirmed }, Waiting, null, sameDayOnly: true,
-                "Only confirmed online bookings can be checked in. Confirm the request first.", onlineOnly: true);
+                "Only confirmed online bookings can be checked in. Confirm the request first.", onlineOnly: true,
+                setQueuedAt: true, action: "check-in");
 
         // Patient did not come / did not answer when called.
         [HttpPost("noshow/{queueNum}")]
@@ -794,13 +971,94 @@ namespace QuickMend1.Controllers
         [HttpPost("restore/{queueNum}")]
         public Task<IActionResult> Restore(string queueNum, [FromQuery] string? date) =>
             ChangeStatusAsync(queueNum, date, new[] { NoShow, Cancelled }, Waiting, null, sameDayOnly: true,
-                "Only no-show or cancelled tickets can be put back in line.");
+                "Only no-show or cancelled tickets can be put back in line.", setQueuedAt: true, action: "re-queue");
+
+        // A patient was called by mistake: put them back in line within a few
+        // minutes, keeping their original place (QueuedAt is not touched).
+        [HttpPost("undo-call/{queueNum}")]
+        public async Task<IActionResult> UndoCall(string queueNum, [FromQuery] string? date, [FromBody] StatusChangeRequest? req)
+        {
+            if (!TryParseServiceDate(date, out var d))
+                return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
+            var t = await _db.QueueTickets.AsNoTracking().FirstOrDefaultAsync(x => x.QueueNum == queueNum && x.ServiceDate == d);
+            if (t == null) return NotFound(new { error = "Ticket not found for that date." });
+            if (t.Status != Served || t.ServedAt == null || t.ServedAt < DateTime.Now - UndoCallWindow)
+                return Conflict(new { error = $"A call can only be undone within {(int)UndoCallWindow.TotalMinutes} minutes." });
+            return await ChangeStatusAsync(queueNum, date, new[] { Served }, Waiting,
+                string.IsNullOrWhiteSpace(req?.Reason) ? "Call undone" : req!.Reason, sameDayOnly: true,
+                "This patient is no longer marked as called.", clearServedAt: true, action: "undo-call");
+        }
+
+        // The called patient did not come in: record a no-show instead of
+        // counting them as served.
+        [HttpPost("missed/{queueNum}")]
+        public Task<IActionResult> MarkMissed(string queueNum, [FromQuery] string? date, [FromBody] StatusChangeRequest? req) =>
+            ChangeStatusAsync(queueNum, date, new[] { Served }, NoShow,
+                string.IsNullOrWhiteSpace(req?.Reason) ? "Did not come in when called" : req!.Reason, sameDayOnly: true,
+                "Only a patient who was called today can be marked as missed.", clearServedAt: true, action: "missed");
+
+        // The receptionist saw the Senior Citizen / PWD ID or the patient:
+        // the priority claim now counts in the call order.
+        [HttpPost("priority/{queueNum}/verify")]
+        public async Task<IActionResult> VerifyPriority(string queueNum, [FromQuery] string? date)
+        {
+            if (!TryParseServiceDate(date, out var d))
+                return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
+            var t = await _db.QueueTickets.FirstOrDefaultAsync(x => x.QueueNum == queueNum && x.ServiceDate == d);
+            if (t == null) return NotFound(new { error = "Ticket not found for that date." });
+            if (!PriorityCategories.Contains(t.PatientCategory))
+                return Conflict(new { error = "This patient did not claim priority." });
+            if (t.PriorityVerified) return Ok(new { success = true });
+            var now = DateTime.Now;
+            t.PriorityVerified = true;
+            t.PriorityVerifiedBy = CurrentUser;
+            _db.QueueTicketEvents.Add(NewEvent(t, "verify-priority", t.Status, t.Status, CurrentUser, now, $"{t.PatientCategory} verified"));
+            await _db.SaveChangesAsync();
+            return Ok(new { success = true });
+        }
+
+        // The claim could not be verified: the patient stays in line as Regular.
+        [HttpPost("priority/{queueNum}/reject")]
+        public async Task<IActionResult> RejectPriority(string queueNum, [FromQuery] string? date, [FromBody] StatusChangeRequest? req)
+        {
+            if (!TryParseServiceDate(date, out var d))
+                return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
+            var t = await _db.QueueTickets.FirstOrDefaultAsync(x => x.QueueNum == queueNum && x.ServiceDate == d);
+            if (t == null) return NotFound(new { error = "Ticket not found for that date." });
+            if (!PriorityCategories.Contains(t.PatientCategory))
+                return Conflict(new { error = "This patient did not claim priority." });
+            var now = DateTime.Now;
+            var claimed = t.PatientCategory;
+            t.PatientCategory = "Regular";
+            t.PriorityVerified = false;
+            t.PriorityVerifiedBy = CurrentUser;
+            _db.QueueTicketEvents.Add(NewEvent(t, "reject-priority", t.Status, t.Status, CurrentUser, now,
+                $"{claimed} not verified" + (string.IsNullOrWhiteSpace(req?.Reason) ? "" : ": " + req!.Reason)));
+            await _db.SaveChangesAsync();
+            return Ok(new { success = true });
+        }
+
+        // Full history of one ticket, oldest first.
+        [HttpGet("history/{queueNum}")]
+        public async Task<IActionResult> History(string queueNum, [FromQuery] string? date)
+        {
+            if (!TryParseServiceDate(date, out var d))
+                return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
+            var events = await _db.QueueTicketEvents.AsNoTracking()
+                .Where(e => e.QueueNum == queueNum && e.ServiceDate == d)
+                .OrderBy(e => e.At).ThenBy(e => e.Id)
+                .Select(e => new { e.Action, e.FromStatus, e.ToStatus, e.OldTime, e.NewTime, e.Note, e.By, e.At })
+                .ToListAsync();
+            return Ok(events);
+        }
 
         // One guarded state change. The UPDATE only matches while the ticket
         // is still in an allowed status, so two staff clicking at the same
         // time cannot both change it (e.g. call the same patient twice).
+        // Every successful change is also written to queue_ticket_events.
         private async Task<IActionResult> ChangeStatusAsync(string queueNum, string? date, string[] from, string to,
-            string? reason, bool sameDayOnly, string conflictMessage, bool onlineOnly = false, TimeSpan? schedule = null)
+            string? reason, bool sameDayOnly, string conflictMessage, bool onlineOnly = false, TimeSpan? schedule = null,
+            bool setQueuedAt = false, bool clearServedAt = false, string? action = null)
         {
             if (!TryParseServiceDate(date, out var d))
                 return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
@@ -814,23 +1072,36 @@ namespace QuickMend1.Controllers
                 return Conflict(new { error = $"This ticket is for {ticket.ServiceDate:MMM d, yyyy}. Patients can only be put in line on the day of their visit." });
 
             var now = DateTime.Now;
-            var by = Trunc(User.Identity?.Name, 50);
+            var by = CurrentUser;
             var note = Trunc(reason, 255);
             var setServedAt = to == Served;
             var setSchedule = schedule.HasValue;
+            DateTime? noTime = null;
 
             var allowedFrom = from.ToList(); // List, not array: .NET 10 binds array.Contains to a Span overload EF cannot translate
             var changed = await _db.QueueTickets
                 .Where(t => t.Id == ticket.Id && allowedFrom.Contains(t.Status))
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(t => t.Status, to)
-                    .SetProperty(t => t.ServedAt, t => setServedAt ? now : t.ServedAt)
+                    .SetProperty(t => t.ServedAt, t => setServedAt ? now : clearServedAt ? noTime : t.ServedAt)
                     .SetProperty(t => t.ScheduledTime, t => setSchedule ? schedule : t.ScheduledTime)
+                    .SetProperty(t => t.QueuedAt, t => setQueuedAt ? now : t.QueuedAt)
                     .SetProperty(t => t.StatusUpdatedAt, now)
                     .SetProperty(t => t.StatusUpdatedBy, by)
                     .SetProperty(t => t.StatusNote, note));
 
             if (changed == 0) return Conflict(new { error = conflictMessage });
+
+            var actionName = action ?? to switch
+            {
+                Served => "call",
+                NoShow => "no-show",
+                Cancelled => "cancel",
+                Declined => "decline",
+                _ => to.ToLowerInvariant()
+            };
+            _db.QueueTicketEvents.Add(NewEvent(ticket, actionName, ticket.Status, to, by, now, note));
+            await _db.SaveChangesAsync();
 
             var updated = await _db.QueueTickets.AsNoTracking().FirstAsync(t => t.Id == ticket.Id);
             return Ok(updated);

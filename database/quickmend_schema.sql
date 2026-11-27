@@ -25,7 +25,27 @@ CREATE TABLE IF NOT EXISTS queue_tickets (
     status_updated_at DATETIME NULL,
     status_updated_by VARCHAR(50) NULL,
     status_note VARCHAR(255) NULL,
+    queued_at DATETIME NULL,              -- when the patient took their place in line
+    priority_verified TINYINT(1) NOT NULL DEFAULT 0,  -- priority counts only once staff verify the ID
+    priority_verified_by VARCHAR(50) NULL,
     UNIQUE KEY uq_ticket_per_day (service_date, queue_num)
+);
+
+-- Insert-only history of every queue change (who, when, why, old/new time).
+CREATE TABLE IF NOT EXISTS queue_ticket_events (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    ticket_id INT NOT NULL,
+    queue_num VARCHAR(10) NOT NULL,
+    service_date DATE NOT NULL,
+    action VARCHAR(32) NOT NULL,
+    from_status VARCHAR(16) NULL,
+    to_status VARCHAR(16) NULL,
+    old_time TIME NULL,
+    new_time TIME NULL,
+    note VARCHAR(255) NULL,
+    by_user VARCHAR(50) NULL,
+    at DATETIME NOT NULL,
+    KEY ix_queue_ticket_events_ticket (ticket_id)
 );
 
 -- One row per (day, ticket type). last_number is incremented atomically
@@ -69,7 +89,21 @@ CREATE TABLE IF NOT EXISTS patient_records (
     is_deleted TINYINT(1) NOT NULL DEFAULT 0,
     deleted_at DATETIME NULL,
     deleted_by VARCHAR(50) NULL,
+    deleted_reason VARCHAR(255) NULL,
+    updated_by VARCHAR(50) NULL,
     UNIQUE KEY uq_case_per_day (service_date, case_no)
+);
+
+-- One row per save/delete of a patient record, holding the record as it was before.
+CREATE TABLE IF NOT EXISTS patient_record_audit (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    record_id INT NOT NULL,
+    action VARCHAR(16) NOT NULL,
+    by_user VARCHAR(50) NULL,
+    at DATETIME NOT NULL,
+    reason VARCHAR(255) NULL,
+    before_json LONGTEXT NULL,
+    KEY ix_patient_record_audit_record (record_id)
 );
 
 
@@ -80,8 +114,9 @@ CREATE TABLE IF NOT EXISTS staff_users (
     username VARCHAR(50) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     full_name VARCHAR(150) NULL,
-    role ENUM('Admin', 'Receptionist', 'Nurse', 'Doctor') NOT NULL,
+    role VARCHAR(20) NOT NULL,            -- Admin, Receptionist, Nurse, Doctor or Kiosk
     is_active TINYINT(1) NOT NULL DEFAULT 1,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    security_stamp VARCHAR(64) NULL,      -- changes on password reset; old sessions end
     UNIQUE KEY uq_username (username)
 );

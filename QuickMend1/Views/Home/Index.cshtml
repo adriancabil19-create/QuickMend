@@ -1,4 +1,4 @@
-﻿@{
+@{
     Layout = null;
 }
 
@@ -17,32 +17,33 @@
         <div class="card-wrapper" id="portalWrapper">
             <div class="portal-card" id="mainCard">
 
-                <div id="welcomeState">
-                    <h1 class="brand-name">QuickMend</h1>
-                    <p class="sub-text">WEB PORTAL</p>
-                    <hr class="divider">
-                    <button type="button" class="btn primary-btn" onclick="showChoices()">ENTER</button>
+                <div class="lang-toggle" role="group" aria-label="Language / Wika">
+                    <button type="button" data-lang="en" aria-pressed="true">English</button>
+                    <button type="button" data-lang="fil" aria-pressed="false" lang="fil">Filipino</button>
                 </div>
 
-                <div id="choiceState" style="display: none;">
-                    <h2 class="prompt-text">Select Registration Type</h2>
+                <div id="choiceState">
+                    <h1 class="brand-name">QuickMend</h1>
+                    <h2 class="prompt-text">How can we help you today?</h2>
                     <div class="button-group">
-                        <button type="button" class="btn outline-btn choice-btn" onclick="showWalkInForm()">
-                            I’M AT THE CLINIC
-                            <span>Join today’s queue and print your ticket.</span>
+                        <button type="button" class="btn choice-btn choice-btn-walkin" onclick="showWalkInForm()">
+                            I’m at the clinic now
+                            <span>Join today’s line and get your number.</span>
                         </button>
-                        <div class="spacer" style="margin: 10px 0; color: #888; font-size: 0.8rem;">OR</div>
-                        <button type="button" class="btn primary-btn choice-btn" onclick="showOnlineForm()">
-                            PLAN A FUTURE VISIT
-                            <span>Choose the day you plan to visit. The receptionist will call you to set your time.</span>
+                        <p id="walkInKioskNote" class="kiosk-note" tabindex="-1" role="status" hidden>
+                            To join today’s line, please use the registration screen at the reception desk, or ask the receptionist.
+                            This makes sure everyone in line is already at the clinic.
+                        </p>
+                        <button type="button" class="btn choice-btn" onclick="showOnlineForm()">
+                            Plan a visit
+                            <span>Choose a day. The receptionist will call you to agree on a time.</span>
                         </button>
                     </div>
-                    <button type="button" class="back-link" onclick="showWelcome()">← Back</button>
                 </div>
 
                 <div id="walkInFormState" style="display: none;">
-                    <h3 class="form-title">WALK-IN REGISTRATION</h3>
-                    <p class="form-hint"><span class="required-mark">*</span> Required fields</p>
+                    <h3 class="form-title" data-i18n="walkInTitle">Join today’s line</h3>
+                    <p class="form-hint"><span class="required-mark" aria-hidden="true">*</span> Required fields</p>
                     <div class="form-scroll-container">
                         <form id="registrationForm">
                             <label class="field-label" for="walkInLastName">Last Name <span class="required-mark" aria-hidden="true">*</span></label>
@@ -75,23 +76,24 @@
                                     <label class="field-label" for="walkInGender">Sex <span class="required-mark" aria-hidden="true">*</span></label>
                                     <select id="walkInGender" class="form-input" required>
                                         <option value="">Select</option>
-                                        <option>Male</option>
-                                        <option>Female</option>
+                                        <option value="Male">Male</option>
+                                        <option value="Female">Female</option>
                                     </select>
                                 </div>
                                 <div class="form-col">
                                     <label class="field-label" for="walkInType">Type of Patient <span class="required-mark" aria-hidden="true">*</span></label>
                                     <select id="walkInType" class="form-input" required>
                                         <option value="Regular">Regular</option>
-                                        <option value="Senior Citizen">Senior Citizen</option>
-                                        <option value="PWD">PWD</option>
+                                        <option value="Senior Citizen">Senior Citizen (60 or older)</option>
+                                        <option value="PWD">PWD (person with disability)</option>
                                         <option value="Pregnant">Pregnant</option>
                                     </select>
                                 </div>
                             </div>
 
                             <label class="field-label" for="walkInContact">Contact Number <span class="required-mark" aria-hidden="true">*</span></label>
-                            <input type="tel" id="walkInContact" class="form-input" placeholder="09XXXXXXXXX" inputmode="tel" autocomplete="tel" required>
+                            <input type="tel" id="walkInContact" class="form-input" placeholder="09171234567" inputmode="numeric" autocomplete="tel" pattern="09[0-9 \-]{9,13}" title="11-digit mobile number starting with 09" maxlength="15" aria-describedby="walkInContactHelp" required>
+                            <p id="walkInContactHelp" class="field-help">11-digit mobile number starting with 09.</p>
 
                             <label class="field-label" for="walkInAddress">Address <span class="required-mark" aria-hidden="true">*</span></label>
                             <textarea id="walkInAddress" class="form-input" rows="2" placeholder="House No., Barangay, City/Province" autocomplete="street-address" required></textarea>
@@ -99,16 +101,16 @@
                             <label class="field-label" for="walkInReason">Reason for Visit <span class="required-mark" aria-hidden="true">*</span></label>
                             <textarea id="walkInReason" class="form-input" rows="3" placeholder="Symptoms, Check-up, etc." required></textarea>
 
-                            <button type="submit" class="btn primary-btn registration-submit">SUBMIT &amp; PRINT TICKET</button>
+                            <button type="submit" class="btn primary-btn registration-submit">Get my number</button>
                         </form>
                     </div>
                     <button type="button" class="back-link" onclick="showChoices()">← Back</button>
                 </div>
 
                 <div id="onlineFormState" style="display: none;">
-                    <h3 class="form-title">FUTURE VISIT REQUEST</h3>
-                    <p class="form-hint"><span class="required-mark">*</span> Required fields</p>
-                    <p class="appointment-notice">Choose the day you plan to visit. This is a request: the receptionist will call you on the contact number you give to agree on your appointment time. On the day, check in at the reception when you arrive.</p>
+                    <h3 class="form-title" data-i18n="onlineTitle">Plan a visit</h3>
+                    <p class="form-hint"><span class="required-mark" aria-hidden="true">*</span> Required fields</p>
+                    <p class="appointment-notice" data-i18n="onlineNotice">This is a request, not yet an appointment. The receptionist will call the number you give to agree on a time. On the day, check in at the reception desk when you arrive.</p>
                     <div class="form-scroll-container">
                         <form id="onlineRegistrationForm">
                             <label class="field-label" for="onlineLastName">Last Name <span class="required-mark" aria-hidden="true">*</span></label>
@@ -141,16 +143,16 @@
                                     <label class="field-label" for="onlineGender">Sex <span class="required-mark" aria-hidden="true">*</span></label>
                                     <select id="onlineGender" class="form-input" required>
                                         <option value="">Select</option>
-                                        <option>Male</option>
-                                        <option>Female</option>
+                                        <option value="Male">Male</option>
+                                        <option value="Female">Female</option>
                                     </select>
                                 </div>
                                 <div class="form-col">
                                     <label class="field-label" for="onlineType">Type of Patient <span class="required-mark" aria-hidden="true">*</span></label>
                                     <select id="onlineType" class="form-input" required>
                                         <option value="Regular">Regular</option>
-                                        <option value="Senior Citizen">Senior Citizen</option>
-                                        <option value="PWD">PWD</option>
+                                        <option value="Senior Citizen">Senior Citizen (60 or older)</option>
+                                        <option value="PWD">PWD (person with disability)</option>
                                         <option value="Pregnant">Pregnant</option>
                                     </select>
                                 </div>
@@ -164,7 +166,8 @@
                             </div>
 
                             <label class="field-label" for="onlineContact">Contact Number <span class="required-mark" aria-hidden="true">*</span></label>
-                            <input type="tel" id="onlineContact" class="form-input" placeholder="09XXXXXXXXX" inputmode="tel" autocomplete="tel" required>
+                            <input type="tel" id="onlineContact" class="form-input" placeholder="09171234567" inputmode="numeric" autocomplete="tel" pattern="09[0-9 \-]{9,13}" title="11-digit mobile number starting with 09" maxlength="15" aria-describedby="onlineContactHelp" required>
+                            <p id="onlineContactHelp" class="field-help">11-digit mobile number starting with 09.</p>
 
                             <label class="field-label" for="onlineAddress">Address <span class="required-mark" aria-hidden="true">*</span></label>
                             <textarea id="onlineAddress" class="form-input" rows="2" placeholder="House No., Barangay, City/Province" autocomplete="street-address" required></textarea>
@@ -172,184 +175,145 @@
                             <label class="field-label" for="onlineReason">Reason for Visit <span class="required-mark" aria-hidden="true">*</span></label>
                             <textarea id="onlineReason" class="form-input" rows="3" placeholder="Symptoms, Check-up, etc." required></textarea>
 
-                            <button type="submit" class="btn primary-btn registration-submit">SEND VISIT REQUEST</button>
+                            <button type="submit" class="btn primary-btn registration-submit">Send visit request</button>
                         </form>
                     </div>
                     <button type="button" class="back-link" onclick="showChoices()">← Back</button>
                 </div>
 
-                <!-- Receptionist: set / change an online patient's appointment time -->
-                <dialog id="scheduleDialog" class="schedule-dialog" aria-labelledby="scheduleTitle">
-                    <form id="scheduleForm" method="dialog">
-                        <h3 id="scheduleTitle">Set appointment time</h3>
-                        <dl class="schedule-facts">
-                            <dt>Patient</dt><dd id="schedulePatient"></dd>
-                            <dt>Requested date</dt><dd id="scheduleDate"></dd>
-                            <dt>Call</dt><dd><a id="schedulePhone" href="#"></a></dd>
-                            <dt>Reason for visit</dt><dd id="scheduleReason"></dd>
-                        </dl>
-                        <p class="schedule-help">Call the patient, agree on a time on this date, then enter it below.</p>
-                        <label class="field-label" for="scheduleTime">Appointment time <span class="required-mark" aria-hidden="true">*</span></label>
-                        <input type="time" id="scheduleTime" class="form-input" required>
-                        <label class="field-label" for="scheduleNote">Note (optional)</label>
-                        <input type="text" id="scheduleNote" class="form-input" maxlength="255" placeholder="e.g. Patient asked for the afternoon">
-                        <div class="schedule-taken">
-                            <strong>Other online appointment times that day:</strong>
-                            <ul id="scheduleTaken"></ul>
-                        </div>
-                        <div class="schedule-taken schedule-queue-preview">
-                            <strong>Walk-ins and current call order:</strong>
-                            <p id="scheduleWalkInCount" class="schedule-queue-count"></p>
-                            <ol id="scheduleCallOrder"></ol>
-                            <p class="schedule-queue-note">This is the current order for patients already waiting, not a guaranteed service-time estimate. New arrivals, priority needs, and clinic delays can change it.</p>
-                        </div>
-                        <p id="scheduleError" class="schedule-error" role="alert"></p>
-                        <div class="schedule-actions">
-                            <button type="button" id="scheduleCancel" class="btn q-btn q-btn-outline">CANCEL</button>
-                            <button type="submit" id="scheduleSave" class="btn q-btn q-btn-green">CONFIRM APPOINTMENT</button>
-                        </div>
-                    </form>
-                </dialog>
-
-                <div id="queueModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 9999; justify-content: center; align-items: center; text-align: center;">
-                    <div style="background: white; padding: 40px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); max-width: 320px; width: 85%;">
-                        <h2 style="margin: 0; color: #555; text-transform: uppercase; font-size: 1rem; letter-spacing: 1px; font-family: sans-serif;">Visit Request Received</h2>
-                        <div id="displayQueueNumber" style="font-size: 5rem; font-weight: 800; color: #2c3e50; margin: 15px 0; line-height: 1; font-family: sans-serif;">ON-01</div>
-                        <p id="displayAppointment" style="margin: 0 0 15px; color: #2c3e50; font-size: 0.95rem; font-weight: 600; font-family: sans-serif;"></p>
-                        <p style="color: #8a4b08; font-size: 0.85rem; font-weight: 600; margin-bottom: 20px; font-family: sans-serif;">This is a request, not a confirmed appointment. Please contact the clinic to confirm your visit.</p>
-                        <button type="button" onclick="printAppointmentRequest()" style="background: #1e4d92; color: white; border: none; padding: 12px 30px; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; margin-bottom: 8px;">PRINT REQUEST</button>
-                        <button type="button" onclick="closeQueueModal()" style="background: #eef2f7; color: #243b53; border: none; padding: 12px 30px; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%;">DONE</button>
-                    </div>
-                </div>
-
                 <div id="adminLoginState" style="display: none;">
-                    <h3 class="form-title">STAFF LOGIN</h3>
-                    <form id="adminLoginForm">
-                        <label class="field-label">Username</label>
-                        <input type="text" id="adminUser" class="form-input" required>
-                        <label class="field-label">Password</label>
-                        <input type="password" id="adminPass" class="form-input" required>
-                        <button type="submit" class="btn primary-btn" style="margin-top:20px;">LOGIN</button>
+                    <h3 class="form-title">Staff sign-in</h3>
+                    <form id="adminLoginForm" novalidate>
+                        <label class="field-label" for="adminUser">Username</label>
+                        <input type="text" id="adminUser" class="form-input" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="50" required>
+                        <label class="field-label" for="adminPass">Password</label>
+                        <input type="password" id="adminPass" class="form-input" autocomplete="current-password" maxlength="128" required>
+                        <p id="adminLoginError" class="form-error" role="alert"></p>
+                        <button type="submit" class="btn primary-btn registration-submit">Sign in</button>
                     </form>
+                    <p class="form-hint">Signing in the registration kiosk? Use the kiosk account; the screen then shows only patient registration.</p>
                     <button type="button" class="back-link" onclick="showWelcome()">← Back</button>
                 </div>
             </div>
 
-            <div class="admin-access">
-                <span>Staff member? </span>
-                <a href="javascript:void(0)" onclick="showAdminLogin()">Admin Login</a>
+            <div class="admin-access" id="staffAccess">
+                <button type="button" class="link-btn" onclick="showAdminLogin()">Staff sign-in</button>
+            </div>
+            <div class="admin-access" id="kioskExit" hidden>
+                <button type="button" class="link-btn" onclick="exitKioskMode()">Registration kiosk · Turn off</button>
             </div>
         </div>
 
         <div id="dashboardState" style="display: none; width: 100%; height: 100vh;">
             <div class="sidebar">
                 <div class="sidebar-header">
-                    <h2 class="sidebar-brand">QuickMend</h2>
-                    <p class="sidebar-tagline">STAFF PORTAL</p>
+                    <p class="sidebar-brand">QuickMend</p>
+                    <p class="sidebar-tagline">Staff portal</p>
                 </div>
 
                 <div class="sidebar-user">
-                    <div class="user-avatar">QM</div>
+                    <div class="user-avatar" aria-hidden="true">QM</div>
                     <div class="user-info">
                         <p class="user-role" id="sidebarUserRole">Administrator</p>
                         <p class="user-name" id="sidebarUserName">Staff Member</p>
                     </div>
                 </div>
                 <div class="sidebar-logout-wrap">
-                    <button type="button" class="sidebar-logout-btn" onclick="logout()" title="Log out">
-                        <span class="sidebar-logout-icon">&#128682;</span>
-                        <span class="logout-label">LOGOUT</span>
+                    <button type="button" class="sidebar-logout-btn" onclick="logout()" aria-label="Sign out">
+                        <span class="sidebar-logout-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l-4-4 4-4M6 12h10"/></svg></span>
+                        <span class="logout-label">Sign out</span>
                     </button>
                 </div>
 
-                <nav class="sidebar-menu">
-                    <a href="javascript:void(0)" class="menu-item active" id="nav-overview" onclick="switchTab('overview')">
-                        <span class="menu-icon">📊</span>
-                        <span class="menu-text">Dashboard</span>
-                    </a>
+                <nav class="sidebar-menu" aria-label="Staff sections">
+                    <button type="button" class="menu-item active" id="nav-overview" onclick="switchTab('overview')" aria-current="page">
+                        <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></span>
+                        <span class="menu-text">Today</span>
+                    </button>
 
                     <div class="menu-group">
-                        <a href="javascript:void(0)" class="menu-item" id="nav-forms" onclick="toggleSubmenu()">
-                            <span class="menu-icon">📋</span>
-                            <span class="menu-text">Patient Form ▾</span>
-                        </a>
-                        <div id="submenu-patient" style="display: none; padding-left: 20px; background: rgba(0,0,0,0.05);">
-                            <a href="javascript:void(0)" class="menu-item" id="nav-case" onclick="switchTab('forms')" style="font-size: 0.85rem;">• Case Investigation</a>
-                            <a href="javascript:void(0)" class="menu-item" id="nav-pedia" onclick="switchTab('pedia')" style="font-size: 0.85rem;">• Pedia Clinic Record</a>
-                            <a href="javascript:void(0)" class="menu-item" id="nav-childhealth" onclick="switchTab('childhealth')" style="font-size: 0.85rem;">• Child Health Record</a>
-                            <a href="javascript:void(0)" class="menu-item" id="nav-checkup" onclick="switchTab('checkup')" style="font-size: 0.85rem;">• Medical Examination</a>
+                        <button type="button" class="menu-item" id="nav-forms" onclick="toggleSubmenu()" aria-expanded="false" aria-controls="submenu-patient">
+                            <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span>
+                            <span class="menu-text">Patient forms</span>
+                        </button>
+                        <div id="submenu-patient" class="submenu" style="display: none;">
+                            <button type="button" class="menu-item submenu-link" id="nav-case" onclick="switchTab('forms')"><span class="menu-text">Case investigation</span></button>
+                            <button type="button" class="menu-item submenu-link" id="nav-pedia" onclick="switchTab('pedia')"><span class="menu-text">Pedia clinic record</span></button>
+                            <button type="button" class="menu-item submenu-link" id="nav-childhealth" onclick="switchTab('childhealth')"><span class="menu-text">Child health record</span></button>
+                            <button type="button" class="menu-item submenu-link" id="nav-checkup" onclick="switchTab('checkup')"><span class="menu-text">Medical examination</span></button>
                         </div>
                     </div>
 
-                    <a href="javascript:void(0)" class="menu-item" id="nav-records" onclick="switchTab('records')">
-                        <span class="menu-icon">📁</span>
-                        <span class="menu-text">Patient Records</span>
-                    </a>
+                    <button type="button" class="menu-item" id="nav-records" onclick="switchTab('records')">
+                        <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+                        <span class="menu-text">Patient records</span>
+                    </button>
 
-                    <a href="javascript:void(0)" class="menu-item" id="nav-queue" onclick="switchTab('queue')">
-                        <span class="menu-icon">🚶</span>
-                        <span class="menu-text">Queue List</span>
-                        <span class="queue-nav-pending-badge" id="queuePendingBadge" style="display:none;" aria-live="polite"></span>
-                    </a>
+                    <button type="button" class="menu-item" id="nav-queue" onclick="switchTab('queue')">
+                        <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="7" r="2.5"/><path d="M3 20v-2a4 4 0 0 1 8 0v2M13 20v-2a4 4 0 0 1 8 0v2"/></svg></span>
+                        <span class="menu-text">Queue</span>
+                        <span class="queue-nav-pending-badge" id="queuePendingBadge" style="display:none;"></span>
+                    </button>
 
-                    <a href="javascript:void(0)" class="menu-item" id="nav-summary" onclick="switchTab('summary')">
-                        <span class="menu-icon">📋</span>
-                        <span class="menu-text">Summary Table</span>
-                    </a>
+                    <button type="button" class="menu-item" id="nav-summary" onclick="switchTab('summary')">
+                        <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg></span>
+                        <span class="menu-text">Forms summary</span>
+                    </button>
 
                     <a href="/monitor" target="_blank" rel="noopener noreferrer" class="menu-item" id="nav-display">
-                        <span class="menu-icon">🖥️</span>
-                        <span class="menu-text">Live Monitor</span>
+                        <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span>
+                        <span class="menu-text">Live monitor <span class="visually-hidden">(opens in a new tab)</span></span>
                     </a>
 
-                    <a href="javascript:void(0)" class="menu-item" id="nav-manageusers" onclick="switchTab('manageusers')">
-                        <span class="menu-icon">👤</span>
-                        <span class="menu-text">Manage Users</span>
-                    </a>
-
+                    <button type="button" class="menu-item" id="nav-manageusers" onclick="switchTab('manageusers')">
+                        <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span>
+                        <span class="menu-text">Staff accounts</span>
+                    </button>
                 </nav>
 
             </div>
 
             <div class="dashboard-main">
                 <header class="dashboard-header">
-                    <h1 class="header-title" id="dashHeaderTitle">Staff Dashboard Overview</h1>
-                    <div class="header-status">
-                        <span class="online-dot"></span> System Live
-                    </div>
+                    <h1 class="header-title" id="dashHeaderTitle">Today</h1>
+                    <p class="header-status" id="dashHeaderDate"></p>
                 </header>
 
                 <div class="dashboard-viewport">
                     <div id="tab-overview">
                         <div class="stats-row">
                             <div class="stat-card">
-                                <span class="stat-label">TODAY'S PATIENTS</span>
-                                <h2 class="stat-val" id="count-total">0</h2>
-                                <small id="count-breakdown" style="color: #64748b;"></small>
+                                <span class="stat-label">Patients today</span>
+                                <p class="stat-val" id="count-total">0</p>
+                                <small id="count-breakdown" style="color: var(--ink-3);"></small>
                             </div>
                             <div class="stat-card">
-                                <span class="stat-label">PENDING QUEUE</span>
-                                <h2 class="stat-val" id="count-pending">0</h2>
-                                <small id="count-toconfirm" style="color: #6a1b9a;"></small>
+                                <span class="stat-label">Waiting in line now</span>
+                                <p class="stat-val" id="count-pending">0</p>
+                                <small id="count-toconfirm" style="color: var(--online);"></small>
                             </div>
                             <div class="stat-card">
-                                <span class="stat-label">AVG. WAIT TIME</span>
-                                <h2 class="stat-val" id="count-avgwait">--</h2>
-                                <small id="count-avgwait-note" style="color: #64748b;"></small>
+                                <span class="stat-label">Average walk-in wait</span>
+                                <p class="stat-val" id="count-avgwait">--</p>
+                                <small id="count-avgwait-note" style="color: var(--ink-3);"></small>
                             </div>
                         </div>
 
                         <div class="main-workspace-card" style="margin-top: 20px;">
                             <div class="workspace-empty">
-                                <h2 style="color: #1e4d92;">QuickMend Dashboard</h2>
-                                <p>Welcome To QuickMend Dashboard.</p>
+                                <h2>Where to go next</h2>
+                                <p>The numbers above are for today and refresh every few seconds. Open the queue to call patients and confirm online requests, or patient records to add vital signs and findings.</p>
+                                <div class="overview-links">
+                                    <button type="button" class="btn btn-primary" id="overviewGoQueue" onclick="switchTab('queue')">Open the queue</button>
+                                    <button type="button" class="btn btn-quiet" id="overviewGoRecords" onclick="switchTab('records')">Patient records</button>
+                                </div>
                             </div>
                         </div>
                     </div>
 
                     <div id="tab-queue" style="display: none; padding: 20px;">
                         <div class="queue-toolbar">
-                            <label for="queueDateFilter" class="queue-toolbar-label">View Queue For:</label>
+                            <label for="queueDateFilter" class="queue-toolbar-label">Queue for</label>
                             <input type="date" id="queueDateFilter" onchange="changeDashboardDate(this.value)" class="queue-date-input">
                             <span id="queueRoleNote" class="queue-role-note"></span>
                         </div>
@@ -372,34 +336,43 @@
                         </section>
 
                         <!-- One button for both lanes: fills the gap when an online patient is late. -->
+                        <p id="queueStale" class="queue-stale" role="status" hidden></p>
+
                         <div class="records-card call-next-card" id="callNextCard">
-                            <button type="button" class="btn q-btn q-btn-primary call-next-btn" onclick="callNextPatient()">CALL NEXT PATIENT</button>
+                            <button type="button" class="btn q-btn q-btn-primary call-next-btn" onclick="callNextPatient(this)">Call next patient</button>
                             <div class="call-next-info">
                                 <div><strong>Next up:</strong> <span id="callNextPreview">--</span></div>
-                                <div class="call-next-rule">Order: patients whose turn has come, Senior Citizen / PWD / Pregnant first, then earliest time. Online patients keep their appointment time if they check in within 30 minutes of it; later arrivals line up by check-in time. Walk-ins fill the gaps between appointments. Patients who are not here are never called.</div>
+                                <details class="call-next-rule">
+                                    <summary>How the order is decided</summary>
+                                    <p>Patients whose turn has come go first. Among them, <em>verified</em> Senior Citizen / PWD / Pregnant patients go first, then the earliest time. A priority claim counts only after you press <strong>Verify ID</strong>. Online patients keep their appointment time if they check in within 30 minutes of it; later arrivals line up by check-in time. Walk-ins fill the gaps between appointments. Patients who are not here are never called.</p>
+                                </details>
                                 <div id="callNextResult" class="call-next-result" role="status" aria-live="polite"></div>
+                            </div>
+                            <div id="recentlyCalled" class="recently-called" hidden>
+                                <h3 class="recently-called-title">Recently called</h3>
+                                <ul id="recentlyCalledList" class="recently-called-list"></ul>
                             </div>
                         </div>
 
                         <!-- Find a patient (forgot / lost ticket). Admin + Receptionist only. -->
                         <div class="records-card queue-search-card" id="queueSearchCard">
                             <form id="queueSearchForm" class="queue-search-form" autocomplete="off">
-                                <label for="queueSearchInput" class="queue-toolbar-label">Find patient:</label>
+                                <label for="queueSearchInput" class="queue-toolbar-label">Find a patient</label>
                                 <input type="search" id="queueSearchInput" class="form-input" placeholder="Family name, first name, or ticket no. (e.g. Dela Cruz, ON-03)" minlength="2" maxlength="100">
-                                <button type="submit" class="btn primary-btn q-btn">SEARCH</button>
-                                <button type="button" class="btn q-btn q-btn-outline" id="queueSearchClear" style="display:none;">CLEAR</button>
+                                <button type="submit" class="btn primary-btn q-btn">Search</button>
+                                <button type="button" class="btn q-btn q-btn-outline" id="queueSearchClear" style="display:none;">Clear</button>
                             </form>
                             <div id="queueSearchResults" class="table-responsive" style="display:none;">
                                 <table class="patient-table">
                                     <thead>
                                         <tr>
-                                            <th>DATE</th>
-                                            <th>QUEUE NO.</th>
-                                            <th>PATIENT NAME</th>
-                                            <th>TYPE</th>
-                                            <th>APPOINTMENT</th>
-                                            <th>STATUS</th>
-                                            <th>ACTION</th>
+                                            <th>Date</th>
+                                            <th>Ticket</th>
+                                            <th>Patient</th>
+                                            <th>Type</th>
+                                            <th>Appointment</th>
+                                            <th>Status</th>
+                                            <th>Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody id="queueSearchBody"></tbody>
@@ -410,19 +383,19 @@
                         <div class="queue-lanes">
                             <div class="records-card queue-lane">
                                 <div class="records-header queue-lane-header">
-                                    <h3>Walk-in Lane</h3>
+                                    <h3>Walk-in lane</h3>
                                     <span class="queue-lane-meta">Now serving: <strong id="laneWalkInServing">--</strong> &middot; <span id="laneWalkInCount">0</span> waiting</span>
                                 </div>
                                 <div class="table-responsive">
                                     <table class="patient-table">
                                         <thead>
                                             <tr>
-                                                <th>QUEUE NO.</th>
-                                                <th>PATIENT NAME</th>
-                                                <th>TYPE OF PATIENT</th>
-                                                <th>TIME REGISTERED</th>
-                                                <th>STATUS</th>
-                                                <th>ACTION</th>
+                                                <th>Ticket</th>
+                                                <th>Patient</th>
+                                                <th>Patient type</th>
+                                                <th>Registered</th>
+                                                <th>Status</th>
+                                                <th>Actions</th>
                                             </tr>
                                         </thead>
                                         <tbody id="walkInTableBody">
@@ -434,20 +407,20 @@
 
                             <div class="records-card queue-lane" id="queueOnlineLane">
                                 <div class="records-header queue-lane-header queue-lane-online">
-                                    <h3>Online Lane</h3>
+                                    <h3>Online lane</h3>
                                     <span class="queue-lane-meta">Now serving: <strong id="laneOnlineServing">--</strong> &middot; <span id="laneOnlineCount">0</span> checked in &middot; <span id="laneOnlineBooked">0</span> booked &middot; <span id="laneOnlineToConfirm">0</span> to confirm</span>
                                 </div>
                                 <div class="table-responsive">
                                     <table class="patient-table">
                                         <thead>
                                             <tr>
-                                                <th>QUEUE NO.</th>
-                                                <th>PATIENT NAME</th>
-                                                <th>TYPE OF PATIENT</th>
-                                                <th>REASON FOR VISIT</th>
-                                                <th>APPOINTMENT</th>
-                                                <th>STATUS</th>
-                                                <th>ACTION</th>
+                                                <th>Ticket</th>
+                                                <th>Patient</th>
+                                                <th>Patient type</th>
+                                                <th>Reason for visit</th>
+                                                <th>Appointment</th>
+                                                <th>Status</th>
+                                                <th>Actions</th>
                                             </tr>
                                         </thead>
                                         <tbody id="onlineTableBody">
@@ -467,13 +440,13 @@
                                 <table class="patient-table">
                                     <thead>
                                         <tr>
-                                            <th>QUEUE NO.</th>
-                                            <th>PATIENT NAME</th>
-                                            <th>TYPE</th>
-                                            <th>STATUS</th>
-                                            <th>REASON</th>
-                                            <th>UPDATED</th>
-                                            <th>ACTION</th>
+                                            <th>Ticket</th>
+                                            <th>Patient</th>
+                                            <th>Type</th>
+                                            <th>Status</th>
+                                            <th>Reason</th>
+                                            <th>Updated</th>
+                                            <th>Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody id="closedTableBody">
@@ -487,8 +460,7 @@
                     <div id="tab-records" style="display: none; padding: 20px;">
                         <div class="records-card">
                             <div class="records-header">
-                                <h3>Patient Records Table</h3>
-                                <span class="add-btn-icon" title="Add New Case">+</span>
+                                <h3>Patient records</h3>
                             </div>
 
                             <div class="records-date-bar">
@@ -532,7 +504,7 @@
                                     </thead>
                                     <tbody id="patientRecordsBody">
                                         <tr>
-                                            <td colspan="10" style="text-align: center; padding: 40px; color: #94a3b8; font-style: italic;">
+                                            <td colspan="10" style="text-align: center; padding: 40px; color: var(--ink-3); font-style: italic;">
                                                 No data available in table
                                             </td>
                                         </tr>
@@ -544,11 +516,11 @@
 
                     <div id="tab-summary" style="display: none; padding: 20px;">
                         <div class="records-card">
-                            <div class="records-header" style="background-color: #1e4d92; padding: 10px 15px; border-radius: 4px 4px 0 0;">
-                                <h3 style="color: #ffffff; margin: 0; font-size: 1rem;">Patient Forms Summary</h3>
+                            <div class="records-header">
+                                <h3>Patient Forms Summary</h3>
                             </div>
 
-                            <div class="table-controls" style="padding: 15px; display: flex; justify-content: space-between; align-items: center; background: #fff; border-bottom: 1px solid #eee;">
+                            <div class="table-controls" style="padding: 15px; display: flex; justify-content: space-between; align-items: center; background: #fff; border-bottom: 1px solid var(--line);">
                                 <div>
                                     Show
                                     <select id="summaryEntryLimit" class="form-input" style="width: auto; display: inline-block; padding: 5px;">
@@ -559,8 +531,8 @@
                                 </div>
 
                                 <div style="display: flex; align-items: center; gap: 10px; font-size: 0.9rem;">
-                                    <span style="font-weight: bold; color: #444;">View Records For:</span>
-                                    <input type="date" id="dashboardDateFilter" onchange="changeDashboardDate(this.value)" style="padding: 5px 10px; border: 1px solid #ccc; border-radius: 4px;">
+                                    <span style="font-weight: bold; color: var(--ink-2);">View Records For:</span>
+                                    <input type="date" id="dashboardDateFilter" onchange="changeDashboardDate(this.value)" style="padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: 4px;">
                                 </div>
 
                                 <div>
@@ -572,19 +544,19 @@
                                 <table class="patient-table">
                                     <thead>
                                         <tr>
-                                            <th>CASE NO.</th>
-                                            <th>PATIENT NAME</th>
-                                            <th>AGE/SEX</th>
-                                            <th>CONTACT</th>
-                                            <th>FORM TYPE</th>
-                                            <th>DATE SUBMITTED</th>
-                                            <th>STATUS</th>
-                                            <th>ACTION</th>
+                                            <th>Case no.</th>
+                                            <th>Patient</th>
+                                            <th>Age / sex</th>
+                                            <th>Contact</th>
+                                            <th>Forms</th>
+                                            <th>Date</th>
+                                            <th>Status</th>
+                                            <th>Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody id="summaryTableBody">
                                         <tr>
-                                            <td colspan="8" style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">
+                                            <td colspan="8" style="text-align: center; padding: 20px; color: var(--ink-3); font-style: italic;">
                                                 No submitted forms found for this date.
                                             </td>
                                         </tr>
@@ -597,31 +569,33 @@
                     <!-- NEW: Manage Users (Admin only, hidden by JS for other roles) -->
                     <div id="tab-manageusers" style="display: none; padding: 20px;">
                         <div class="records-card">
-                            <div class="records-header" style="background-color: #1e4d92; padding: 10px 15px; border-radius: 4px 4px 0 0;">
-                                <h3 style="color: #ffffff; margin: 0; font-size: 1rem;">Manage Staff Accounts</h3>
+                            <div class="records-header">
+                                <h3>Manage Staff Accounts</h3>
                             </div>
 
-                            <div style="padding: 15px; background: #fff; border-bottom: 1px solid #eee;">
+                            <div style="padding: 15px; background: #fff; border-bottom: 1px solid var(--line);">
                                 <form id="createUserForm" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
                                     <div>
-                                        <label class="field-label">Username</label>
-                                        <input type="text" id="newUserUsername" class="form-input" required>
+                                        <label class="field-label" for="newUserUsername">Username</label>
+                                        <input type="text" id="newUserUsername" class="form-input" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="50" pattern="[A-Za-z0-9._\-]+" title="Letters, numbers, dots, dashes or underscores" required>
                                     </div>
                                     <div>
-                                        <label class="field-label">Full Name</label>
-                                        <input type="text" id="newUserFullName" class="form-input">
+                                        <label class="field-label" for="newUserFullName">Full name</label>
+                                        <input type="text" id="newUserFullName" class="form-input" maxlength="100">
                                     </div>
                                     <div>
-                                        <label class="field-label">Password</label>
-                                        <input type="password" id="newUserPassword" class="form-input" required>
+                                        <label class="field-label" for="newUserPassword">Password</label>
+                                        <input type="password" id="newUserPassword" class="form-input" autocomplete="new-password" minlength="10" maxlength="128" aria-describedby="newUserPasswordHelp" required>
+                                        <p id="newUserPasswordHelp" class="field-help">At least 10 characters.</p>
                                     </div>
                                     <div>
-                                        <label class="field-label">Role</label>
+                                        <label class="field-label" for="newUserRole">Role</label>
                                         <select id="newUserRole" class="form-input">
                                             <option value="Receptionist">Receptionist</option>
                                             <option value="Nurse">Nurse</option>
                                             <option value="Doctor">Doctor</option>
                                             <option value="Admin">Admin</option>
+                                            <option value="Kiosk">Kiosk (registration screen only)</option>
                                         </select>
                                     </div>
                                     <button type="submit" class="btn primary-btn user-add-btn">Add Account</button>
@@ -632,15 +606,15 @@
                                 <table class="patient-table">
                                     <thead>
                                         <tr>
-                                            <th>USERNAME</th>
-                                            <th>FULL NAME</th>
-                                            <th>ROLE</th>
-                                            <th>STATUS</th>
-                                            <th>ACTION</th>
+                                            <th>Username</th>
+                                            <th>Full name</th>
+                                            <th>Role</th>
+                                            <th>Status</th>
+                                            <th>Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody id="usersTableBody">
-                                        <tr><td colspan="5" style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">Loading...</td></tr>
+                                        <tr><td colspan="5" style="text-align: center; padding: 20px; color: var(--ink-3); font-style: italic;">Loading...</td></tr>
                                     </tbody>
                                 </table>
                             </div>
@@ -659,7 +633,7 @@
 
                         <div class="profile-meta-row stat-card">
                             <div class="stat-group">
-                                <span class="stat-label">PATIENT NAME</span>
+                                <span class="stat-label">Patient</span>
                                 <div style="display: flex; gap: 15px;">
                                     <h2 class="stat-val profile-title-text" id="viewLName"></h2>
                                     <h2 class="stat-val profile-title-text" id="viewFName"></h2>
@@ -667,9 +641,9 @@
                                 </div>
                             </div>
                             <div class="stat-group text-right">
-                                <span class="stat-label">HOSPITAL CASE NO. (type to edit)</span>
+                                <label class="stat-label" for="viewCaseNum">Hospital case no.</label>
                                 <input type="text" class="stat-val id-input profile-id-text profile-case-input" id="viewCaseNum" placeholder="Enter case no." maxlength="50" autocomplete="off">
-                                <div style="font-size: 0.8rem; color: #64748b; margin-top: 4px;">Queue No.: <strong id="viewQueueNum">--</strong></div>
+                                <div style="font-size: 0.8rem; color: var(--ink-3); margin-top: 4px;">Queue No.: <strong id="viewQueueNum">--</strong></div>
                             </div>
                         </div>
 
@@ -715,21 +689,21 @@
                                 </div>
                                 <div class="forms-link-list">
                                     <div class="forms-link-list">
-                                        <a href="javascript:void(0)" class="profile-form-link" onclick="switchTabFromProfile('forms')">
+                                        <button type="button" class="profile-form-link" onclick="switchTabFromProfile('forms')">
                                             • Case Investigation Form <span id="caseFormStatus"></span>
-                                        </a>
+                                        </button>
 
-                                        <a href="javascript:void(0)" class="profile-form-link" onclick="switchTabFromProfile('checkup')">
+                                        <button type="button" class="profile-form-link" onclick="switchTabFromProfile('checkup')">
                                             • Medical Examination Form <span id="medicalFormStatus"></span>
-                                        </a>
+                                        </button>
 
-                                        <a href="javascript:void(0)" class="profile-form-link" onclick="switchTabFromProfile('pedia')">
+                                        <button type="button" class="profile-form-link" onclick="switchTabFromProfile('pedia')">
                                             • Pedia Clinic Record <span id="pediaFormStatus"></span>
-                                        </a>
+                                        </button>
 
-                                        <a href="javascript:void(0)" class="profile-form-link" onclick="switchTabFromProfile('childhealth')">
+                                        <button type="button" class="profile-form-link" onclick="switchTabFromProfile('childhealth')">
                                             • Child Health Record <span id="childFormStatus"></span>
-                                        </a>
+                                        </button>
                                     </div>
                                 </div>
                             </div>
@@ -772,12 +746,12 @@
 
                                 <div class="profile-save-row">
                                     <span id="profileSaveStatus"></span>
-                                    <button type="button" class="btn primary-btn" onclick="saveProfile()">SAVE PROFILE</button>
+                                    <button type="button" class="btn primary-btn" onclick="saveProfile()">Save profile</button>
                                 </div>
                             </div>
 
                             <button type="button" class="btn outline-btn back-btn" onclick="backToRecords()">
-                                <i class="fas fa-arrow-left"></i> BACK
+                                ← Back to patient records
                             </button>
                         </div>
                     </div>
@@ -795,7 +769,7 @@
 
                             <form class="case-form">
                                 <div class="form-section">
-                                    <h4 class="section-label">DISEASE REPORTING UNIT (DRU)</h4>
+                                    <h3 class="section-label">DISEASE REPORTING UNIT (DRU)</h3>
                                     <div class="grid-3">
                                         <div class="input-grp"><label>Reporting Facility</label><input type="text"></div>
                                         <div class="input-grp"><label>Address of Reporting Facility</label><input type="text"></div>
@@ -814,7 +788,7 @@
                                 </div>
 
                                 <div class="form-section">
-                                    <h4 class="section-label">PATIENT GENERAL DATA</h4>
+                                    <h3 class="section-label">PATIENT GENERAL DATA</h3>
                                     <div class="grid-4">
                                         <div class="input-grp"><label>Last Name</label><input type="text" id="case-lname"></div>
                                         <div class="input-grp"><label>First Name</label><input type="text" id="case-fname"></div>
@@ -824,7 +798,7 @@
                                     <div class="grid-3">
                                         <div class="input-grp"><label>Date of Birth</label><input type="date" id="case-bday"></div>
                                         <div class="input-grp"><label>Age</label><input type="number" id="case-age"></div>
-                                        <div class="input-grp"><label>Sex</label><select id="case-gender"><option>Male</option><option>Female</option></select></div>
+                                        <div class="input-grp"><label>Sex</label><select id="case-gender"><option value="Male">Male</option><option value="Female">Female</option></select></div>
                                         <div class="input-grp"><label>Contact No.</label><input type="text" id="case-contact"></div>
                                     </div>
                                     <div class="grid-2">
@@ -836,7 +810,7 @@
 
 
                                 <div class="form-section">
-                                    <h4 class="section-label">PRE-ADMISSION DATA</h4>
+                                    <h3 class="section-label">PRE-ADMISSION DATA</h3>
                                     <div class="grid-3">
                                         <div class="input-grp"><label>Place of Injury</label><input type="text"></div>
                                         <div class="input-grp"><label>Date of Injury</label><input type="date"></div>
@@ -859,8 +833,8 @@
                                 </div>
 
                                 <div class="form-section">
-                                    <h4 class="section-label">NATURE OF INJURY/IES</h4>
-                                    <p style="font-size: 0.75rem; color: #666;">Multiple Injuries? <input type="checkbox"> Yes <input type="checkbox"> No</p>
+                                    <h3 class="section-label">NATURE OF INJURY/IES</h3>
+                                    <p style="font-size: 0.75rem; color: var(--ink-2);">Multiple Injuries? <input type="checkbox"> Yes <input type="checkbox"> No</p>
                                     <div class="injury-list">
                                         <div class="injury-row"><label>Abrasion</label><input type="text"></div>
                                         <div class="injury-row"><label>Avulsion</label><input type="text"></div>
@@ -876,7 +850,7 @@
                                 </div>
 
                                 <div class="form-section">
-                                    <h4 class="section-label">EXTERNAL CAUSE/S OF INJURY</h4>
+                                    <h3 class="section-label">EXTERNAL CAUSE/S OF INJURY</h3>
 
                                     <div class="section-content-container">
                                         <div class="grid-2-col">
@@ -986,7 +960,7 @@
                                 </div>
 
                                 <div class="form-section">
-                                    <h4 class="section-label">OTHER VEHICLE/OBJECT INVOLVED (Collision Only)</h4>
+                                    <h3 class="section-label">OTHER VEHICLE/OBJECT INVOLVED (Collision Only)</h3>
                                     <div class="checkbox-grid">
                                         <label><input type="checkbox"> None</label>
                                         <label><input type="checkbox"> Bicycle</label>
@@ -1006,7 +980,7 @@
                                 </div>
 
                                 <div class="form-section">
-                                    <h4 class="section-label">ACTIVITY & RISK FACTORS</h4>
+                                    <h3 class="section-label">ACTIVITY & RISK FACTORS</h3>
                                     <div class="grid-2">
                                         <div class="input-grp"><label>Activity at time of incident</label><select><option>Work</option><option>Sports</option><option>Leisure</option><option>Unknown</option></select></div>
                                         <div class="injury-row"><label>Other, Specify</label><input type="text"></div>
@@ -1023,7 +997,7 @@
                                 </div>
 
                                 <div class="form-section">
-                                    <h4 class="section-label">SAFETY (Check all that apply)</h4>
+                                    <h3 class="section-label">SAFETY (Check all that apply)</h3>
                                     <div class="checkbox-grid">
                                         <label><input type="checkbox"> None</label>
                                         <label><input type="checkbox"> Child Seat</label>
@@ -1040,7 +1014,7 @@
                                 </div>
 
                                 <div class="form-section">
-                                    <h4 class="section-label">HOSPITAL/FACILITY DATA (A. ER/OPD/BHS)</h4>
+                                    <h3 class="section-label">HOSPITAL/FACILITY DATA (A. ER/OPD/BHS)</h3>
                                     <div class="form-row-split">
                                         <div class="binary-question">
                                             <span class="question-text">Transferred from another hospital/facility</span>
@@ -1102,7 +1076,7 @@
                                 </div>
 
                                 <div class="form-section">
-                                    <h4 class="section-label">B. IN-PATIENT (Admitted Only)</h4>
+                                    <h3 class="section-label">B. IN-PATIENT (Admitted Only)</h3>
                                     <div class="input-grp"><label>Complete Final Diagnosis</label><textarea rows="2"></textarea></div>
                                     <div class="grid-2" style="margin-top:10px;">
                                         <div class="input-grp"><label>ICD-10 (Nature)</label><input type="text"></div>
@@ -1129,7 +1103,7 @@
 
                                 <div class="form-actions" style="display: flex; gap: 10px; margin-top: 20px;">
                                     <button type="submit" class="btn primary-btn" style="width: 220px;">SAVE FORM</button>
-                                    <button type="button" class="btn secondary-btn" style="width: 220px; background:#6c757d; color:white;" onclick="backToProfile()">BACK TO PROFILE</button>
+                                    <button type="button" class="btn secondary-btn" style="width: 220px; background:var(--ink-3); color:white;" onclick="backToProfile()">BACK TO PROFILE</button>
 
                                 </div>
                             </form>
@@ -1144,18 +1118,18 @@
                             <div class="form-header-area">
                                 <h2>BUAYA HEALTH CENTER</h2>
                                 <p>PEDIA CLINIC RECORD (18 years old and below)</p>
-                                <div style="font-size: 0.8rem; color: #666; margin-top: 5px;">Gen. Aviation Road, Buaya, Lapu-Lapu City</div>
+                                <div style="font-size: 0.8rem; color: var(--ink-2); margin-top: 5px;">Gen. Aviation Road, Buaya, Lapu-Lapu City</div>
                             </div>
 
                             <form class="pedia-form">
                                 <div class="form-section">
-                                    <h4 class="section-label">General Information</h4>
+                                    <h3 class="section-label">General Information</h3>
                                     <div class="grid-3">
                                         <div class="input-grp"><label>Last Name</label><input type="text" id="pedia-lname"></div>
                                         <div class="input-grp"><label>First Name</label><input type="text" id="pedia-fname"></div>
                                         <div class="input-grp"><label>Middle Name</label><input type="text" id="pedia-mname"></div>
                                         <div class="input-grp"><label>Age</label><input type="number" id="pedia-age"></div>
-                                        <div class="input-grp"><label>Sex</label><select id="pedia-gender"><option>Male</option><option>Female</option></select></div>
+                                        <div class="input-grp"><label>Sex</label><select id="pedia-gender"><option value="Male">Male</option><option value="Female">Female</option></select></div>
                                         <div class="input-grp"><label>Hospital Case #</label><input type="text" id="pedia-case-num"></div>
                                         <div class="input-grp"><label>Contact No.</label><input type="text" id="pedia-contact"></div>
                                     </div>
@@ -1174,7 +1148,7 @@
                                 </div>
 
                                 <div class="form-section">
-                                    <h4 class="section-label">Vaccination Status</h4>
+                                    <h3 class="section-label">Vaccination Status</h3>
                                     <div class="checkbox-grid">
                                         <label><input type="checkbox"> BCG x1</label>
                                         <label><input type="checkbox"> Penta x3</label>
@@ -1189,7 +1163,7 @@
                                 </div>
 
                                 <div class="form-section">
-                                    <h4 class="section-label">Consultation Record</h4>
+                                    <h3 class="section-label">Consultation Record</h3>
                                     <div class="grid-2-col">
                                         <div class="column">
                                             <div class="input-grp"><label>Consult #</label><input type="text" class="form-underline-input"></div>
@@ -1206,15 +1180,15 @@
                                             </div>
                                             <div class="input-grp" style="margin-top:15px;"><label>Chief Complaint</label><textarea rows="4"></textarea></div>
                                         </div>
-                                        <div class="column" style="border-left: 1px solid #eee; padding-left: 20px; display: flex; align-items: center; justify-content: center;">
-                                            <p style="color: #999; font-style: italic; font-size: 0.8rem;">Secondary Consultation Area</p>
+                                        <div class="column" style="border-left: 1px solid var(--line); padding-left: 20px; display: flex; align-items: center; justify-content: center;">
+                                            <p style="color: var(--ink-3); font-style: italic; font-size: 0.8rem;">Secondary Consultation Area</p>
                                         </div>
                                     </div>
                                 </div>
 
                                 <div class="form-actions" style="display: flex; gap: 10px; margin-top: 20px;">
                                     <button type="submit" class="btn primary-btn" style="width: 220px;">SAVE FORM</button>
-                                    <button type="button" class="btn secondary-btn" style="width: 220px; background:#6c757d; color:white;" onclick="backToProfile()">BACK TO PROFILE</button>
+                                    <button type="button" class="btn secondary-btn" style="width: 220px; background:var(--ink-3); color:white;" onclick="backToProfile()">BACK TO PROFILE</button>
                                 </div>
                             </form>
                         </div>
@@ -1227,12 +1201,12 @@
 
                             <div style="position: absolute; top: 25px; right: 30px; text-align: right;">
                                 <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 5px;">
-                                    <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Family No.:</label>
-                                    <input type="text" id="ch-family-no" name="familyNo" style="width: 100px; border: none; border-bottom: 1px solid #cbd5e1; background: transparent; text-align: center;">
+                                    <label style="font-size: 0.75rem; font-weight: 700; color: var(--ink-3);">Family No.:</label>
+                                    <input type="text" id="ch-family-no" name="familyNo" style="width: 100px; border: none; border-bottom: 1px solid var(--line-strong); background: transparent; text-align: center;">
                                 </div>
                                 <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px;">
-                                    <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Under Five Child No.:</label>
-                                    <input type="text" id="ch-child-no" name="underFiveNo" style="width: 100px; border: none; border-bottom: 1px solid #cbd5e1; background: transparent; text-align: center;">
+                                    <label style="font-size: 0.75rem; font-weight: 700; color: var(--ink-3);">Under Five Child No.:</label>
+                                    <input type="text" id="ch-child-no" name="underFiveNo" style="width: 100px; border: none; border-bottom: 1px solid var(--line-strong); background: transparent; text-align: center;">
                                 </div>
                             </div>
 
@@ -1243,12 +1217,12 @@
 
                             <form class="case-form">
                                 <div class="form-section">
-                                    <h4 class="section-label">General Birth Data</h4>
+                                    <h3 class="section-label">General Birth Data</h3>
                                     <div class="grid-2">
                                         <div class="input-grp"><label>Last Name</label><input type="text" id="child-lname"></div>
                                         <div class="input-grp"><label>First Name</label><input type="text" id="child-fname"></div>
                                         <div class="input-grp"><label>Middle Name</label><input type="text" id="child-mname"></div>
-                                        <div class="input-grp"><label>Sex</label><select id="child-gender"><option>Male</option><option>Female</option></select></div>
+                                        <div class="input-grp"><label>Sex</label><select id="child-gender"><option value="Male">Male</option><option value="Female">Female</option></select></div>
                                         <div class="input-grp"><label>Hospital Case #</label><input type="text" id="child-case-num"></div>
                                     </div>
                                     <div class="grid-3">
@@ -1270,7 +1244,7 @@
                                 </div>
 
                                 <div class="form-section">
-                                    <h4 class="section-label">Family Background</h4>
+                                    <h3 class="section-label">Family Background</h3>
                                     <div class="grid-2">
                                         <div class="input-grp"><label>Mother's Name</label><input type="text" name="ch-mother-name"></div>
                                         <div class="input-grp"><label>Age</label><input type="text" name="ch-mother-age" style="width: 60px;"></div>
@@ -1373,23 +1347,23 @@
                                     </table>
                                     <div style="margin-top: 20px;">
                                         <div class="input-row-aligned" style="margin-bottom: 15px;">
-                                            <label style="width: 120px; font-weight: 700; color: #334155;">HEPA B</label>
+                                            <label style="width: 120px; font-weight: 700; color: var(--ink);">HEPA B</label>
                                             <input type="text" name="vax-hepa" class="vax-date-input" placeholder="Date Given" style="flex: 1; text-align: center; padding-left: 10px;">
                                         </div>
                                         <div class="input-row-aligned">
-                                            <label style="width: 120px; font-weight: 700; color: #334155;">NBS</label>
+                                            <label style="width: 120px; font-weight: 700; color: var(--ink);">NBS</label>
                                             <input type="text" name="vax-nbs" class="vax-date-input" placeholder="Date Given" style="flex: 1; text-align: center; padding-left: 10px;">
                                         </div>
                                     </div>
                                 </div>
 
-                                <hr style="margin: 40px 0; border: 0; border-top: 1px solid #e2e8f0;">
+                                <hr style="margin: 40px 0; border: 0; border-top: 1px solid var(--line);">
 
                                 <div class="form-section">
                                     <table class="clinical-table">
                                         <thead>
                                             <tr>
-                                                <th>DATE</th>
+                                                <th>Date</th>
                                                 <th>AGE</th>
                                                 <th>WT</th>
                                                 <th>HT</th>
@@ -1425,7 +1399,7 @@
 
                                 <div class="form-actions" style="display: flex; gap: 10px; margin-top: 20px;">
                                     <button type="submit" class="btn primary-btn" style="width: 220px;">SAVE FORM</button>
-                                    <button type="button" class="btn secondary-btn" style="width: 220px; background:#6c757d; color:white;" onclick="backToProfile()">BACK TO PROFILE</button>
+                                    <button type="button" class="btn secondary-btn" style="width: 220px; background:var(--ink-3); color:white;" onclick="backToProfile()">BACK TO PROFILE</button>
 
                                 </div>
 
@@ -1528,7 +1502,7 @@
 
                                 <div class="form-actions" style="display: flex; gap: 10px; margin-top: 20px;">
                                     <button type="submit" class="btn primary-btn" style="width: 220px;">SAVE FORM</button>
-                                    <button type="button" class="btn secondary-btn" style="width: 220px; background:#6c757d; color:white;" onclick="backToProfile()">BACK TO PROFILE</button>
+                                    <button type="button" class="btn secondary-btn" style="width: 220px; background:var(--ink-3); color:white;" onclick="backToProfile()">BACK TO PROFILE</button>
                                 </div>
                             </form>
                         </div>
@@ -1545,6 +1519,54 @@
 
 
 
+    <!-- Receptionist: set / change an online patient's appointment time -->
+    <dialog id="scheduleDialog" class="schedule-dialog" aria-labelledby="scheduleTitle">
+        <form id="scheduleForm" method="dialog">
+            <h3 id="scheduleTitle">Set appointment time</h3>
+            <dl class="schedule-facts">
+                <dt>Patient</dt><dd id="schedulePatient"></dd>
+                <dt>Requested date</dt><dd id="scheduleDate"></dd>
+                <dt>Call</dt><dd><a id="schedulePhone" href="#"></a></dd>
+                <dt>Reason for visit</dt><dd id="scheduleReason"></dd>
+            </dl>
+            <p class="schedule-help">Call the patient, agree on a time on this date, then enter it below.</p>
+            <label class="field-label" for="scheduleTime">Appointment time <span class="required-mark" aria-hidden="true">*</span></label>
+            <input type="time" id="scheduleTime" class="form-input" required>
+            <label class="field-label" for="scheduleNote">Note (optional)</label>
+            <input type="text" id="scheduleNote" class="form-input" maxlength="255" placeholder="e.g. Patient asked for the afternoon">
+            <div class="schedule-taken">
+                <strong>Other online appointment times that day:</strong>
+                <ul id="scheduleTaken"></ul>
+            </div>
+            <div class="schedule-taken schedule-queue-preview">
+                <strong>Walk-ins and current call order:</strong>
+                <p id="scheduleWalkInCount" class="schedule-queue-count"></p>
+                <ol id="scheduleCallOrder"></ol>
+                <p class="schedule-queue-note">This is the current order for patients already waiting, not a guaranteed service-time estimate. New arrivals, priority needs, and clinic delays can change it.</p>
+            </div>
+            <p id="scheduleError" class="schedule-error" role="alert"></p>
+            <div class="schedule-actions">
+                <button type="button" id="scheduleCancel" class="btn q-btn q-btn-outline">Go back</button>
+                <button type="submit" id="scheduleSave" class="btn q-btn q-btn-green">Confirm appointment</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- Patient's number after registering. A real dialog: focus moves into it,
+         Esc closes it, and it stays until the patient presses Done. -->
+    <dialog id="ticketDialog" class="ticket-dialog" aria-labelledby="ticketDialogKind" aria-describedby="ticketDialogLines">
+        <p id="ticketDialogKind" class="ticket-kind">Your number</p>
+        <p id="displayQueueNumber" class="ticket-number">--</p>
+        <div id="ticketDialogLines" class="ticket-lines"></div>
+        <p id="ticketDialogNote" class="ticket-note" hidden></p>
+        <div class="ticket-actions">
+            <button type="button" id="ticketDialogPrint" class="btn btn-quiet">Print</button>
+            <button type="button" id="ticketDialogDone" class="btn btn-primary" onclick="closeQueueModal()">Done</button>
+        </div>
+    </dialog>
+
+    <script src="~/js/ui.js" asp-append-version="true"></script>
+    <script src="~/js/i18n.js" asp-append-version="true"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
 </body>
 </html>
