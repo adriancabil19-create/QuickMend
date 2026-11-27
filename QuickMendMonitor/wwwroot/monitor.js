@@ -39,7 +39,7 @@
         if (requestInProgress) return;
         requestInProgress = true;
         try {
-            const response = await fetch(`/api/queue/monitor?date=${encodeURIComponent(today())}`, {
+            const response = await fetch(`/api/live-queue?date=${encodeURIComponent(today())}`, {
                 cache: 'no-store'
             });
             if (!response.ok) throw new Error('Queue monitor request failed.');

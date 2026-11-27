@@ -11,9 +11,7 @@ body {
     min-width: 320px;
     min-height: 100vh;
     margin: 0;
-    background:
-        radial-gradient(ellipse at 12% 0%, rgba(30, 77, 146, 0.32), transparent 42%),
-        #101b2d;
+    background: radial-gradient(ellipse at 12% 0%, rgba(30, 77, 146, 0.32), transparent 42%), #101b2d;
 }
 
 button { font: inherit; }
@@ -36,25 +34,9 @@ button { font: inherit; }
     margin-bottom: clamp(22px, 4vh, 44px);
 }
 
-.monitor-eyebrow {
-    margin: 0 0 5px;
-    color: #7dd3fc;
-    font-size: 0.8rem;
-    font-weight: 800;
-    letter-spacing: 0.22em;
-}
-
-.monitor-header h1 {
-    margin: 0;
-    font-size: clamp(2rem, 4vw, 3.2rem);
-    letter-spacing: -0.035em;
-}
-
-.monitor-date {
-    margin: 7px 0 0;
-    color: #bdc9d9;
-    font-size: clamp(0.95rem, 1.5vw, 1.2rem);
-}
+.monitor-eyebrow { margin: 0 0 5px; color: #7dd3fc; font-size: 0.8rem; font-weight: 800; letter-spacing: 0.22em; }
+.monitor-header h1 { margin: 0; font-size: clamp(2rem, 4vw, 3.2rem); letter-spacing: -0.035em; }
+.monitor-date { margin: 7px 0 0; color: #bdc9d9; font-size: clamp(0.95rem, 1.5vw, 1.2rem); }
 
 .monitor-fullscreen {
     flex: 0 0 auto;
@@ -69,12 +51,7 @@ button { font: inherit; }
 
 .monitor-fullscreen:hover { background: #263a55; }
 .monitor-fullscreen:focus-visible { outline: 3px solid #7dd3fc; outline-offset: 3px; }
-
-.monitor-board {
-    display: grid;
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
-    gap: clamp(16px, 2.5vw, 32px);
-}
+.monitor-board { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: clamp(16px, 2.5vw, 32px); }
 
 .monitor-now-card,
 .monitor-next-card {
@@ -95,48 +72,12 @@ button { font: inherit; }
     text-align: center;
 }
 
-.monitor-section-label {
-    margin: 0;
-    color: #9fb1c8;
-    font-size: clamp(0.75rem, 1vw, 0.95rem);
-    font-weight: 800;
-    letter-spacing: 0.2em;
-}
-
-.monitor-now-number {
-    display: block;
-    margin: 20px 0 12px;
-    color: #7dd3fc;
-    font-size: clamp(5rem, 14vw, 12rem);
-    font-weight: 850;
-    letter-spacing: -0.06em;
-    line-height: 1;
-    overflow-wrap: anywhere;
-}
-
-.monitor-now-caption {
-    margin: 0;
-    color: #bdc9d9;
-    font-size: clamp(1rem, 1.7vw, 1.4rem);
-}
-
-.monitor-next-card {
-    padding: clamp(20px, 3vw, 36px);
-}
-
-.monitor-next-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-bottom: 16px;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.18);
-}
-
-.monitor-next-header h2 {
-    margin: 6px 0 0;
-    font-size: clamp(1.7rem, 3vw, 2.5rem);
-}
+.monitor-section-label { margin: 0; color: #9fb1c8; font-size: clamp(0.75rem, 1vw, 0.95rem); font-weight: 800; letter-spacing: 0.2em; }
+.monitor-now-number { display: block; margin: 20px 0 12px; color: #7dd3fc; font-size: clamp(5rem, 14vw, 12rem); font-weight: 850; letter-spacing: -0.06em; line-height: 1; overflow-wrap: anywhere; }
+.monitor-now-caption { margin: 0; color: #bdc9d9; font-size: clamp(1rem, 1.7vw, 1.4rem); }
+.monitor-next-card { padding: clamp(20px, 3vw, 36px); }
+.monitor-next-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid rgba(148, 163, 184, 0.18); }
+.monitor-next-header h2 { margin: 6px 0 0; font-size: clamp(1.7rem, 3vw, 2.5rem); }
 
 .monitor-live-indicator {
     display: inline-flex;
@@ -151,20 +92,8 @@ button { font: inherit; }
     letter-spacing: 0.08em;
 }
 
-.monitor-live-indicator span {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #4ade80;
-}
-
-.monitor-next-list {
-    display: grid;
-    gap: 8px;
-    margin: 14px 0 0;
-    padding: 0;
-    list-style: none;
-}
+.monitor-live-indicator span { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; }
+.monitor-next-list { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
 
 .monitor-next-list li:not(.monitor-empty) {
     display: flex;
@@ -178,27 +107,9 @@ button { font: inherit; }
     font-weight: 750;
 }
 
-.monitor-position {
-    color: #7f93ad;
-    font-size: 0.85rem;
-    font-variant-numeric: tabular-nums;
-}
-
-.monitor-empty {
-    padding: 24px 8px;
-    color: #bdc9d9;
-    font-size: 1.1rem;
-}
-
-.monitor-footer {
-    display: flex;
-    justify-content: space-between;
-    gap: 14px;
-    margin-top: 18px;
-    color: #9fb1c8;
-    font-size: 0.85rem;
-}
-
+.monitor-position { color: #7f93ad; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.monitor-empty { padding: 24px 8px; color: #bdc9d9; font-size: 1.1rem; }
+.monitor-footer { display: flex; justify-content: space-between; gap: 14px; margin-top: 18px; color: #9fb1c8; font-size: 0.85rem; }
 .monitor-footer p { margin: 0; }
 .monitor-error { color: #fca5a5; }
 

@@ -10,6 +10,7 @@ QuickMend/
 |-- database/
 |   |-- quickmend_schema.sql
 |   `-- schema_records_update.sql
+|-- QuickMendMonitor/      Separate display-only queue monitor service
 `-- QuickMend1/
     |-- Controllers/       HTTP and API endpoints
     |-- Data/              Entity Framework database context
@@ -39,6 +40,17 @@ the process/deployment environment. The bootstrap value is only read when the
 staff table has no users.
 Staff sign-in uses a sliding 30-day expiry; activity renews it, while manual
 logout remains available.
+
+The monitor runs as a separate web service. For local testing, point it at the
+running account app and start it in another terminal:
+
+```powershell
+$env:QuickMend__ApiBaseUrl = "http://localhost:5232/"
+dotnet run --project .\QuickMendMonitor\QuickMendMonitor.csproj
+```
+
+Set `QueueMonitor__BaseUrl` on the account app to the monitor URL printed by
+`dotnet run` to make the staff portal's **Live Monitor** link open it.
 
 For hosted environments:
 
@@ -105,8 +117,8 @@ Staff can still press **CALL** on a specific row to serve out of order.
 **Find patient** searches by family name, first name or ticket number (last 7
 days and upcoming bookings) and can check in or reprint a lost ticket.
 Nurses and doctors see the queue read-only.
-The **Live Monitor** opens a separate display-only page at `/monitor`. It shows
-the latest ticket called and the next five patients in the same combined order
+The **Live Monitor** opens the separate queue-monitor service. It shows the
+latest ticket called and the next five patients in the same combined order
 used by **CALL NEXT**; it does not display patient names or reasons.
 
 The Docker image sets `TZ=Asia/Manila` so "today" and ticket times follow
@@ -148,7 +160,23 @@ For a demo deployment:
    `InitialAdmin__Password` of at least 8 letters/numbers for the first start.
    Remove `InitialAdmin__Password` and its `INITIAL_ADMIN_PASSWORD` source
    variable once the first admin has been created.
-6. Add a public domain to the **app service only**. Keep the database private.
+6. Add a public domain to the account/app service. Keep the database private.
+7. Add another service from the same GitHub repository, name it `QueueMonitor`,
+   and set its root directory to `/QuickMendMonitor`. This service has no
+   database credentials; its server-side proxy calls the display-only API.
+   Set its variable:
+
+   ```text
+   QuickMend__ApiBaseUrl=https://${{QuickMend.RAILWAY_PUBLIC_DOMAIN}}
+   ```
+
+   Replace `QuickMend` in the reference with the exact account/app service
+   name if yours differs. Add a public domain to `QueueMonitor`, then set the
+   account/app service variable to
+   `QueueMonitor__BaseUrl=https://${{QueueMonitor.RAILWAY_PUBLIC_DOMAIN}}`.
+   The staff portal's **Live Monitor** link redirects to this separate service.
+   Set the monitor service health-check path to `/health` if you enable Railway
+   health checks.
 
 Railway's current Free plan includes $1/month of usage credit; services sleep
 after a period of inactivity and wake on a request. This can be enough for a
