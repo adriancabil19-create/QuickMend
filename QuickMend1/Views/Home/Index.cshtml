@@ -34,7 +34,7 @@
                         <div class="spacer" style="margin: 10px 0; color: #888; font-size: 0.8rem;">OR</div>
                         <button type="button" class="btn primary-btn choice-btn" onclick="showOnlineForm()">
                             PLAN A FUTURE VISIT
-                            <span>Tell the clinic which day you plan to visit. This is a request, not a confirmed appointment.</span>
+                            <span>Choose the day you plan to visit. The receptionist will call you to set your time.</span>
                         </button>
                     </div>
                     <button type="button" class="back-link" onclick="showWelcome()">← Back</button>
@@ -108,7 +108,7 @@
                 <div id="onlineFormState" style="display: none;">
                     <h3 class="form-title">FUTURE VISIT REQUEST</h3>
                     <p class="form-hint"><span class="required-mark">*</span> Required fields</p>
-                    <p class="appointment-notice">Choose the day you plan to visit. The clinic will confirm your request. There are no time slots: on your visit day, check in at the reception and you will be called in order of arrival.</p>
+                    <p class="appointment-notice">Choose the day you plan to visit. This is a request: the receptionist will call you on the contact number you give to agree on your appointment time. On the day, check in at the reception when you arrive.</p>
                     <div class="form-scroll-container">
                         <form id="onlineRegistrationForm">
                             <label class="field-label" for="onlineLastName">Last Name <span class="required-mark" aria-hidden="true">*</span></label>
@@ -177,6 +177,33 @@
                     </div>
                     <button type="button" class="back-link" onclick="showChoices()">← Back</button>
                 </div>
+
+                <!-- Receptionist: set / change an online patient's appointment time -->
+                <dialog id="scheduleDialog" class="schedule-dialog" aria-labelledby="scheduleTitle">
+                    <form id="scheduleForm" method="dialog">
+                        <h3 id="scheduleTitle">Set appointment time</h3>
+                        <dl class="schedule-facts">
+                            <dt>Patient</dt><dd id="schedulePatient"></dd>
+                            <dt>Requested date</dt><dd id="scheduleDate"></dd>
+                            <dt>Call</dt><dd><a id="schedulePhone" href="#"></a></dd>
+                            <dt>Reason for visit</dt><dd id="scheduleReason"></dd>
+                        </dl>
+                        <p class="schedule-help">Call the patient, agree on a time on this date, then enter it below.</p>
+                        <label class="field-label" for="scheduleTime">Appointment time <span class="required-mark" aria-hidden="true">*</span></label>
+                        <input type="time" id="scheduleTime" class="form-input" required>
+                        <label class="field-label" for="scheduleNote">Note (optional)</label>
+                        <input type="text" id="scheduleNote" class="form-input" maxlength="255" placeholder="e.g. Patient asked for the afternoon">
+                        <div class="schedule-taken">
+                            <strong>Times already given that day:</strong>
+                            <ul id="scheduleTaken"></ul>
+                        </div>
+                        <p id="scheduleError" class="schedule-error" role="alert"></p>
+                        <div class="schedule-actions">
+                            <button type="button" id="scheduleCancel" class="btn q-btn q-btn-outline">CANCEL</button>
+                            <button type="submit" id="scheduleSave" class="btn q-btn q-btn-green">CONFIRM APPOINTMENT</button>
+                        </div>
+                    </form>
+                </dialog>
 
                 <div id="queueModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 9999; justify-content: center; align-items: center; text-align: center;">
                     <div style="background: white; padding: 40px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); max-width: 320px; width: 85%;">
@@ -325,7 +352,7 @@
                             <button type="button" class="btn q-btn q-btn-primary call-next-btn" onclick="callNextPatient()">CALL NEXT PATIENT</button>
                             <div class="call-next-info">
                                 <div><strong>Next up:</strong> <span id="callNextPreview">--</span></div>
-                                <div class="call-next-rule">Order: Senior Citizen / PWD / Pregnant first, then whoever has been in line the longest (walk-ins from registration, online patients from check-in). Online patients who have not arrived are skipped.</div>
+                                <div class="call-next-rule">Order: patients whose turn has come, Senior Citizen / PWD / Pregnant first, then earliest time. Online patients keep their appointment time if they check in within 30 minutes of it; later arrivals line up by check-in time. Walk-ins fill the gaps between appointments. Patients who are not here are never called.</div>
                                 <div id="callNextResult" class="call-next-result" role="status" aria-live="polite"></div>
                             </div>
                         </div>
@@ -346,7 +373,7 @@
                                             <th>QUEUE NO.</th>
                                             <th>PATIENT NAME</th>
                                             <th>TYPE</th>
-                                            <th>REGISTERED</th>
+                                            <th>APPOINTMENT</th>
                                             <th>STATUS</th>
                                             <th>ACTION</th>
                                         </tr>
@@ -393,7 +420,7 @@
                                                 <th>QUEUE NO.</th>
                                                 <th>PATIENT NAME</th>
                                                 <th>TYPE OF PATIENT</th>
-                                                <th>REQUESTED</th>
+                                                <th>APPOINTMENT</th>
                                                 <th>STATUS</th>
                                                 <th>ACTION</th>
                                             </tr>

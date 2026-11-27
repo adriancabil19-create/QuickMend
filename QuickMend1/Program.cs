@@ -127,7 +127,8 @@ using (var scope = app.Services.CreateScope())
         (Table: "patient_records", Column: "deleted_by", Definition: "VARCHAR(50) NULL"),
         (Table: "queue_tickets", Column: "status_updated_at", Definition: "DATETIME NULL"),
         (Table: "queue_tickets", Column: "status_updated_by", Definition: "VARCHAR(50) NULL"),
-        (Table: "queue_tickets", Column: "status_note", Definition: "VARCHAR(255) NULL")
+        (Table: "queue_tickets", Column: "status_note", Definition: "VARCHAR(255) NULL"),
+        (Table: "queue_tickets", Column: "scheduled_time", Definition: "TIME NULL")
     };
 
     var conn = db.Database.GetDbConnection();

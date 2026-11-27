@@ -12,7 +12,8 @@ namespace QuickMend1.Models
         public string Status { get; set; } = "WAITING";    // PENDING, CONFIRMED, WAITING, SERVED, NO_SHOW, CANCELLED or DECLINED
         public DateTime ServiceDate { get; set; }
         public DateTime? PreferredDate { get; set; }
-        public TimeSpan? PreferredTime { get; set; }
+        public TimeSpan? PreferredTime { get; set; }        // no longer used (old tickets only)
+        public TimeSpan? ScheduledTime { get; set; }        // online: appointment time set by the receptionist
         public DateTime CreatedAt { get; set; }
         public DateTime? ServedAt { get; set; }
 

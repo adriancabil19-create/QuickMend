@@ -99,7 +99,9 @@ function resetAllData() {
 }
 
 // --- THERMAL PRINTER LOGIC ---
-function printQueueTicket(queueNumber, type, appointment = null) {
+// appointment: { date, time?, confirmed? } for online tickets.
+// note: extra line under the number (e.g. "Patients ahead of you: 3").
+function printQueueTicket(queueNumber, type, appointment = null, note = null) {
     let iframe = document.getElementById('printFrame');
     if (!iframe) {
         iframe = document.createElement('iframe');
@@ -145,14 +147,15 @@ function printQueueTicket(queueNumber, type, appointment = null) {
                 <div class="divider"></div>
                 <div class="number">${escapeHtml(queueNumber)}</div>
                 <div class="divider"></div>
+                ${note ? `<div class="appointment">${escapeHtml(note)}</div><div class="divider"></div>` : ''}
                 ${appointment
-                    ? `<div class="appointment">Visit date:<br>${escapeHtml(appointment.date)}</div><div class="divider"></div>`
+                    ? `<div class="appointment">Visit date:<br>${escapeHtml(appointment.date)}${appointment.time ? `<br>Time: <strong>${escapeHtml(appointment.time)}</strong>` : ''}</div><div class="divider"></div>`
                     : ''}
                 <div class="footer">
                     ${appointment
                     ? (appointment.confirmed
-                        ? 'Confirmed visit. Please check in at the reception when you arrive.<br>'
-                        : 'Request only; not a confirmed appointment. Contact the clinic to confirm.<br>')
+                        ? 'Confirmed appointment. Please check in at the reception when you arrive.<br>'
+                        : 'Request only. The receptionist will call you to set your appointment time.<br>')
                     : 'Please wait for your number.<br>'}
                     ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </div>
@@ -513,9 +516,42 @@ function ticketDate(p) {
     return String(p.serviceDate || '').substring(0, 10);
 }
 
-// Online lane: when the request was sent (there are no booked times).
-function preferredLabel(p) {
-    return new Date(p.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// "09:30:00" -> "9:30 AM"
+function formatTime(ts) {
+    if (!ts) return '';
+    const [h, m] = String(ts).split(':').map(Number);
+    if (isNaN(h)) return '';
+    return new Date(2000, 0, 1, h, m || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+const ONLINE_GRACE_MINUTES = 30; // same as QueueApiController.OnlineGracePeriod
+
+// Online lane: the appointment time the receptionist set.
+function appointmentCell(p) {
+    if (!p.scheduledTime) {
+        return '<span style="color:#6a1b9a;">Not set yet</span>'
+            + `<small class="q-sub">Requested ${escapeHtml(new Date(p.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</small>`;
+    }
+    return `<strong>${escapeHtml(formatTime(p.scheduledTime))}</strong>`;
+}
+
+// A confirmed appointment for today whose time passed the grace period
+// and the patient still hasn't checked in.
+function isLate(p) {
+    if (p.status !== 'CONFIRMED' || !p.scheduledTime || ticketDate(p) !== getTodayString()) return false;
+    const [h, m] = String(p.scheduledTime).split(':').map(Number);
+    const at = new Date();
+    at.setHours(h, m || 0, 0, 0);
+    return Date.now() - at.getTime() > ONLINE_GRACE_MINUTES * 60000;
+}
+
+// Name plus the contact number (tap to call) and reason for visit.
+function patientCell(p) {
+    const phone = p.contact ? String(p.contact) : '';
+    const tel = phone.replace(/[^\d+]/g, '');
+    return `${escapeHtml(p.patientName)}`
+        + (phone ? `<small class="q-sub">&#128222; <a href="tel:${escapeAttr(tel)}">${escapeHtml(phone)}</a></small>` : '')
+        + (p.reasonForVisit ? `<small class="q-sub">${escapeHtml(p.reasonForVisit)}</small>` : '');
 }
 
 // Only Admin/Receptionist control the queue; Nurse/Doctor view it.
@@ -526,7 +562,12 @@ function canControlQueue() {
 function statusLabel(p) {
     const s = p.status;
     return `<span class="q-status q-status-${escapeAttr(s)}">${escapeHtml(STATUS_TEXT[s] || s)}</span>`
-;
+        + (isLate(p) ? '<span class="q-late">LATE – not checked in</span>' : '');
+}
+
+function scheduleBtn(label, cls, mode, p, title) {
+    return `<button type="button" class="btn q-btn ${cls}" title="${escapeAttr(title)}"
+        onclick="openScheduleDialog('${mode}', '${escapeAttr(p.queueNum)}', '${escapeAttr(ticketDate(p))}')">${label}</button>`;
 }
 
 function qBtn(label, cls, op, p, title) {
@@ -540,17 +581,18 @@ function reprintBtn(p) {
 }
 
 // The buttons a ticket gets depend on its status (same rules the server enforces).
-function queueActions(p, isFirstInLine) {
+function queueActions(p) {
     if (!canControlQueue()) return '<span style="color:#94a3b8;">View only</span>';
     const isToday = ticketDate(p) === getTodayString();
     const b = [];
     switch (p.status) {
         case 'PENDING':
-            b.push(qBtn('CONFIRM', 'q-btn-green', 'confirm', p, 'Details checked - accept this booking'));
-            b.push(qBtn('DECLINE', 'q-btn-danger', 'decline', p, 'Invalid or duplicate request'));
+            b.push(scheduleBtn('SET TIME &amp; CONFIRM', 'q-btn-green', 'confirm', p, 'Call the patient, agree on a time, then confirm'));
+            b.push(qBtn('DECLINE', 'q-btn-danger', 'decline', p, 'Invalid or duplicate request, or the date is not possible'));
             break;
         case 'CONFIRMED':
             if (isToday) b.push(qBtn('CHECK IN', 'q-btn-green', 'checkin', p, 'Patient has arrived - put them in the online lane'));
+            b.push(scheduleBtn('CHANGE TIME', 'q-btn-outline', 'reschedule', p, 'Give the patient a different appointment time'));
             b.push(qBtn('NO-SHOW', 'q-btn-danger', 'noshow', p, 'Patient did not come'));
             b.push(qBtn('CANCEL', 'q-btn-danger', 'cancel', p, 'Patient cancelled'));
             break;
@@ -579,28 +621,27 @@ function categoryCell(p) {
 
 function renderWalkInRows(tbody, list) {
     if (list.length === 0) return emptyRow(tbody, 6, 'No walk-in patients in line.');
-    tbody.innerHTML = list.map((p, idx) => `
+    tbody.innerHTML = list.map(p => `
         <tr>
             <td><strong>${escapeHtml(p.queueNum)}</strong></td>
-            <td>${escapeHtml(p.patientName)}</td>
+            <td>${patientCell(p)}</td>
             <td>${categoryCell(p)}</td>
             <td>${escapeHtml(new Date(p.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</td>
             <td>${statusLabel(p)}</td>
-            <td>${queueActions(p, idx === 0)}</td>
+            <td>${queueActions(p)}</td>
         </tr>`).join('');
 }
 
 function renderOnlineRows(tbody, list) {
     if (list.length === 0) return emptyRow(tbody, 6, 'No online patients.');
-    const firstInLine = list.findIndex(p => p.status === 'WAITING');
-    tbody.innerHTML = list.map((p, idx) => `
+    tbody.innerHTML = list.map(p => `
         <tr>
             <td><strong>${escapeHtml(p.queueNum)}</strong></td>
-            <td>${escapeHtml(p.patientName)}</td>
+            <td>${patientCell(p)}</td>
             <td>${categoryCell(p)}</td>
-            <td><strong>${escapeHtml(preferredLabel(p))}</strong></td>
+            <td>${appointmentCell(p)}</td>
             <td>${statusLabel(p)}</td>
-            <td>${queueActions(p, idx === firstInLine)}</td>
+            <td>${queueActions(p)}</td>
         </tr>`).join('');
 }
 
@@ -609,12 +650,12 @@ function renderClosedRows(tbody, list) {
     tbody.innerHTML = list.map(p => `
         <tr>
             <td><strong>${escapeHtml(p.queueNum)}</strong></td>
-            <td>${escapeHtml(p.patientName)}</td>
+            <td>${patientCell(p)}</td>
             <td>${escapeHtml(p.ticketType)}</td>
             <td>${statusLabel(p)}</td>
             <td>${escapeHtml(p.statusNote || '—')}</td>
             <td>${p.statusUpdatedAt ? escapeHtml(new Date(p.statusUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : ''}${p.statusUpdatedBy ? ' · ' + escapeHtml(p.statusUpdatedBy) : ''}</td>
-            <td>${queueActions(p, false)}</td>
+            <td>${queueActions(p)}</td>
         </tr>`).join('');
 }
 
@@ -688,7 +729,7 @@ async function updateQueueUI() {
 
 const QUEUE_ACTION_TEXT = {
     call: null,
-    confirm: n => `Confirm online request ${n}? It becomes a booking; check the patient in when they arrive.`,
+    // confirm / reschedule go through the appointment-time dialog below
     decline: n => `Decline online request ${n}? It will not be queued.`,
     checkin: n => `Check in ${n}? The patient is here and joins the online lane.`,
     noshow: n => `Mark ${n} as NO-SHOW? They leave the line. You can re-queue them today if they come back.`,
@@ -730,6 +771,108 @@ async function queueAction(op, queueNum, date) {
     await updateDashboardStats();
     if (lastQueueSearch) await runQueueSearch(lastQueueSearch);
 }
+
+// --- APPOINTMENT TIME (online) ---
+// The receptionist calls the patient on the number they registered with,
+// agrees on a time on the requested date, then confirms with that time.
+let scheduleTarget = null; // { mode: 'confirm' | 'reschedule', queueNum, date }
+
+async function findTicket(queueNum, date) {
+    let p = lastSearchResults.find(t => t.queueNum === queueNum && ticketDate(t) === date);
+    if (p) return p;
+    const res = await fetch(`${QUEUE_API}?date=${encodeURIComponent(date)}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return [...(data.walkIn || []), ...(data.online || []), ...(data.closed || [])].find(t => t.queueNum === queueNum) || null;
+}
+
+async function openScheduleDialog(mode, queueNum, date) {
+    const dlg = document.getElementById('scheduleDialog');
+    if (!dlg) return;
+    let p, dayList = [];
+    try {
+        const res = await fetch(`${QUEUE_API}?date=${encodeURIComponent(date)}`);
+        const data = res.ok ? await res.json() : {};
+        dayList = data.online || [];
+        p = dayList.find(t => t.queueNum === queueNum) || await findTicket(queueNum, date);
+    } catch (err) { console.error(err); }
+    if (!p) { alert('Ticket not found. Refresh the queue and try again.'); return; }
+
+    scheduleTarget = { mode, queueNum, date };
+    setText('scheduleTitle', mode === 'confirm' ? `Set appointment time – ${queueNum}` : `Change appointment time – ${queueNum}`);
+    setText('schedulePatient', p.patientName);
+    setText('scheduleDate', formatLongDate(date));
+    const phone = p.contact || '';
+    const tel = document.getElementById('schedulePhone');
+    tel.innerText = phone || 'No contact number on file';
+    tel.href = phone ? 'tel:' + phone.replace(/[^\d+]/g, '') : '#';
+    setText('scheduleReason', p.reasonForVisit || '—');
+
+    // Times already given out that day, so two patients are not booked on top of each other.
+    const taken = dayList
+        .filter(t => t.scheduledTime && t.queueNum !== queueNum && ['CONFIRMED', 'WAITING'].includes(t.status))
+        .sort((a, b) => String(a.scheduledTime).localeCompare(String(b.scheduledTime)));
+    document.getElementById('scheduleTaken').innerHTML = taken.length
+        ? taken.map(t => `<li><strong>${escapeHtml(formatTime(t.scheduledTime))}</strong> – ${escapeHtml(t.queueNum)} ${escapeHtml(t.patientName)}</li>`).join('')
+        : '<li>None yet.</li>';
+
+    const timeInput = document.getElementById('scheduleTime');
+    timeInput.value = p.scheduledTime ? String(p.scheduledTime).substring(0, 5) : '';
+    document.getElementById('scheduleNote').value = '';
+    setText('scheduleError', '');
+    document.getElementById('scheduleSave').innerText = mode === 'confirm' ? 'CONFIRM APPOINTMENT' : 'SAVE NEW TIME';
+    dlg.showModal();
+    timeInput.focus();
+}
+
+function closeScheduleDialog() {
+    const dlg = document.getElementById('scheduleDialog');
+    if (dlg && dlg.open) dlg.close();
+    scheduleTarget = null;
+}
+
+async function saveSchedule(e) {
+    e.preventDefault();
+    if (!scheduleTarget) return;
+    const time = document.getElementById('scheduleTime').value;
+    if (!time) { setText('scheduleError', 'Set the time you agreed with the patient.'); return; }
+    if (scheduleTarget.date === getTodayString()) {
+        const [h, m] = time.split(':').map(Number);
+        const at = new Date(); at.setHours(h, m, 0, 0);
+        if (at < new Date(Date.now() - 5 * 60000) &&
+            !confirm(`${formatTime(time)} has already passed today. Use this time anyway?`)) return;
+    }
+    // Warn (not block) if another patient already has this exact time.
+    const clash = Array.from(document.querySelectorAll('#scheduleTaken strong'))
+        .some(el => el.innerText === formatTime(time));
+    if (clash && !confirm(`Another patient already has ${formatTime(time)}. Book this patient at the same time anyway?`)) return;
+
+    const { mode, queueNum, date } = scheduleTarget;
+    try {
+        const res = await fetch(`${QUEUE_API}/${mode}/${encodeURIComponent(queueNum)}?date=${encodeURIComponent(date)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ time, note: document.getElementById('scheduleNote').value.trim() || null })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { setText('scheduleError', data.error || 'Could not save. Please try again.'); return; }
+    } catch (err) {
+        console.error(err);
+        setText('scheduleError', 'Could not reach the server - nothing was saved.');
+        return;
+    }
+    closeScheduleDialog();
+    await updateQueueUI();
+    await updateDashboardStats();
+    if (lastQueueSearch) await runQueueSearch(lastQueueSearch);
+}
+
+(function wireScheduleDialog() {
+    const form = document.getElementById('scheduleForm');
+    if (form) form.addEventListener('submit', saveSchedule);
+    const cancel = document.getElementById('scheduleCancel');
+    if (cancel) cancel.addEventListener('click', closeScheduleDialog);
+})();
 
 // --- CALL NEXT PATIENT (both lanes) ---
 // The server picks the patient (QueueApiController.CallNext) so every PC
@@ -801,11 +944,11 @@ async function runQueueSearch(term) {
             <tr>
                 <td>${escapeHtml(formatLongDate(ticketDate(p)))}${ticketDate(p) === getTodayString() ? ' <strong>(today)</strong>' : ''}</td>
                 <td><strong>${escapeHtml(p.queueNum)}</strong></td>
-                <td>${escapeHtml(p.patientName)}</td>
+                <td>${patientCell(p)}</td>
                 <td>${escapeHtml(p.ticketType)}</td>
-                <td>${escapeHtml(new Date(p.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</td>
+                <td>${p.ticketType === 'Online' ? appointmentCell(p) : '—'}</td>
                 <td>${statusLabel(p)}</td>
-                <td>${queueActions(p, false)}</td>
+                <td>${queueActions(p)}</td>
             </tr>`).join('');
     } catch (err) {
         console.error(err);
@@ -840,18 +983,13 @@ function clearQueueSearch() {
 // Reprint a ticket for a patient who lost theirs. Looks in the search
 // results first, then in the queue currently on screen.
 async function reprintTicket(queueNum, date) {
-    let p = lastSearchResults.find(t => t.queueNum === queueNum && ticketDate(t) === date);
-    if (!p) {
-        try {
-            const res = await fetch(`${QUEUE_API}?date=${encodeURIComponent(date)}`);
-            const data = await res.json();
-            p = [...(data.walkIn || []), ...(data.online || [])].find(t => t.queueNum === queueNum);
-        } catch (err) { console.error(err); }
-    }
+    let p = null;
+    try { p = await findTicket(queueNum, date); } catch (err) { console.error(err); }
     if (!p) { alert('Ticket not found.'); return; }
     if (p.ticketType === 'Online') {
         printQueueTicket(p.queueNum, 'Online', {
             date: formatLongDate(p.preferredDate || ticketDate(p)),
+            time: formatTime(p.scheduledTime),
             confirmed: p.status !== 'PENDING'
         });
     } else {
@@ -946,10 +1084,15 @@ document.getElementById('registrationForm').addEventListener('submit', async fun
     await updateDashboardStats();
     await updateQueueUI();
 
-    // Print physical slip
-    printQueueTicket(ticket.queueNum, "Walk-in");
+    // Print physical slip. Walk-ins are first come, first served (Senior
+    // Citizen / PWD / Pregnant first) and fill the gaps between online
+    // appointments, so the slip shows how many are ahead right now.
+    const aheadText = typeof ticket.ahead === 'number'
+        ? (ticket.ahead === 0 ? 'You are next in line.' : `Patients ahead of you: ${ticket.ahead}`)
+        : null;
+    printQueueTicket(ticket.queueNum, "Walk-in", null, aheadText);
 
-    alert("Walk-in Registered: " + ticket.queueNum + ". Printing Slip...");
+    alert("Walk-in Registered: " + ticket.queueNum + (aheadText ? ". " + aheadText : "") + " Printing slip...");
     form.reset();
     showWelcome();
 });
@@ -988,7 +1131,8 @@ document.getElementById('onlineRegistrationForm').addEventListener('submit', asy
         date: formatLongDate(preferredDate)
     };
     document.getElementById('displayAppointment').innerText =
-        'Visit date: ' + latestAppointmentRequest.date + '. Check in at the reception on that day.';
+        'Requested date: ' + latestAppointmentRequest.date +
+        '. The receptionist will call you to set your appointment time.';
     document.getElementById('queueModal').style.display = 'flex';
     form.reset();
 });

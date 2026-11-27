@@ -125,7 +125,25 @@ namespace QuickMend1.Controllers
             if (!ValidPatientCategories.Contains(req.PatientCategory))
                 return BadRequest(new { error = "Choose a valid patient category." });
             var ticket = await CreateTicketAsync("Walk-in", req);
-            return Ok(ticket);
+
+            // How many patients CALL NEXT would serve before this one right
+            // now (printed on the ticket). Priority patients or online
+            // appointments arriving later can still change it.
+            var waiting = await _db.QueueTickets.AsNoTracking()
+                .Where(t => t.ServiceDate == ticket.ServiceDate && t.Status == Waiting)
+                .ToListAsync();
+            var ahead = Math.Max(0, OrderForCallNext(waiting, DateTime.Now).FindIndex(t => t.Id == ticket.Id));
+
+            return Ok(new
+            {
+                ticket.QueueNum,
+                ticket.TicketType,
+                ticket.PatientCategory,
+                ticket.Status,
+                ticket.ServiceDate,
+                ticket.CreatedAt,
+                ahead
+            });
         }
 
         [HttpPost("online")]
@@ -270,8 +288,6 @@ namespace QuickMend1.Controllers
             t.TicketType,
             t.Status,
             t.ServiceDate,
-            t.PreferredDate,
-            t.PreferredTime,
             t.CreatedAt
         };
 
@@ -294,14 +310,16 @@ namespace QuickMend1.Controllers
                 .ThenBy(t => t.CreatedAt)
                 .ToList();
 
-            // Online lane: patients who have arrived (WAITING) first, priority
-            // patients first, then in the order they checked in; then confirmed
-            // bookings not yet here; then requests still to confirm.
+            // Online lane: checked-in patients first (by appointment time, or
+            // arrival time if they came late); then confirmed appointments not
+            // here yet, by appointment time; then requests the receptionist
+            // still has to call and schedule, oldest first.
             var online = tickets
                 .Where(t => t.TicketType == "Online" && (t.Status == Waiting || t.Status == Confirmed || t.Status == Pending))
                 .OrderBy(t => t.Status == Waiting ? 0 : t.Status == Confirmed ? 1 : 2)
-                .ThenBy(t => t.Status == Waiting && PriorityCategories.Contains(t.PatientCategory) ? 0 : 1)
-                .ThenBy(t => t.Status == Waiting ? (t.StatusUpdatedAt ?? t.CreatedAt) : t.CreatedAt)
+                .ThenBy(t => t.Status == Waiting ? EffectiveQueueTime(t)
+                           : t.Status == Confirmed ? (ScheduledAt(t) ?? t.CreatedAt)
+                           : t.CreatedAt)
                 .ToList();
 
             // Logged-in staff (including the nurse's/doctor's read-only queue
@@ -323,7 +341,57 @@ namespace QuickMend1.Controllers
                 .OrderByDescending(t => t.StatusUpdatedAt ?? t.CreatedAt)
                 .ToList();
 
-            return Ok(new { walkIn, online, closed });
+            var details = await RegistrationDetailsAsync(tickets);
+            return Ok(new
+            {
+                walkIn = walkIn.Select(t => StaffView(t, details)),
+                online = online.Select(t => StaffView(t, details)),
+                closed = closed.Select(t => StaffView(t, details))
+            });
+        }
+
+        // Contact number and reason for visit typed at registration live on
+        // the patient's registration record; staff need them to call the
+        // patient (e.g. to agree on an online appointment time).
+        private async Task<Dictionary<(string, DateTime), (string? Contact, string? Reason)>> RegistrationDetailsAsync(
+            IReadOnlyCollection<QueueTicket> tickets)
+        {
+            var result = new Dictionary<(string, DateTime), (string?, string?)>();
+            if (tickets.Count == 0) return result;
+            var nums = tickets.Select(t => t.QueueNum).Distinct().ToList();
+            var dates = tickets.Select(t => t.ServiceDate.Date).Distinct().ToList();
+            var rows = await _db.PatientRecords.AsNoTracking()
+                .Where(r => r.FormType == "Registration" && r.QueueNum != null &&
+                            nums.Contains(r.QueueNum) && dates.Contains(r.ServiceDate))
+                .Select(r => new { r.QueueNum, r.ServiceDate, r.Contact, r.ChiefComplaint })
+                .ToListAsync();
+            foreach (var r in rows)
+                result[(r.QueueNum!, r.ServiceDate.Date)] = (r.Contact, r.ChiefComplaint);
+            return result;
+        }
+
+        private static object StaffView(QueueTicket t, Dictionary<(string, DateTime), (string? Contact, string? Reason)> details)
+        {
+            details.TryGetValue((t.QueueNum, t.ServiceDate.Date), out var d);
+            return new
+            {
+                t.Id,
+                t.QueueNum,
+                t.TicketType,
+                t.PatientName,
+                t.PatientCategory,
+                t.Status,
+                t.ServiceDate,
+                t.PreferredDate,
+                t.ScheduledTime,
+                t.CreatedAt,
+                t.ServedAt,
+                t.StatusUpdatedAt,
+                t.StatusUpdatedBy,
+                t.StatusNote,
+                contact = d.Contact,
+                reasonForVisit = d.Reason
+            };
         }
 
         // GET /api/queue/stats?date=2026-09-02
@@ -433,25 +501,44 @@ namespace QuickMend1.Controllers
                 .Take(50)
                 .ToList();
 
-            return Ok(results);
+            var details = await RegistrationDetailsAsync(results);
+            return Ok(results.Select(t => StaffView(t, details)));
         }
 
-        // When a patient joined the line, for call-next ordering:
+        // How long after the time the receptionist set an online patient keeps
+        // their slot. Checked in later than this, they line up by arrival.
+        private static readonly TimeSpan OnlineGracePeriod = TimeSpan.FromMinutes(30);
+
+        private static DateTime? ScheduledAt(QueueTicket t) =>
+            t.ScheduledTime.HasValue ? t.ServiceDate.Date + t.ScheduledTime.Value : null;
+
+        // When a patient "joined the line", for call-next ordering:
         //   Walk-in: when they registered (or were re-queued).
-        //   Online : when they checked in at the health centre (or were
-        //            re-queued). Online requests have a date but no time,
-        //            so they line up by arrival, like walk-ins.
-        private static DateTime EffectiveQueueTime(QueueTicket t) => t.StatusUpdatedAt ?? t.CreatedAt;
+        //   Online, checked in on time or early: the time the receptionist
+        //     set - they keep their appointment.
+        //   Online, checked in late (after the grace period): the time they
+        //     checked in - their slot went to whoever was waiting, so they do
+        //     not jump ahead of patients who were already here.
+        private static DateTime EffectiveQueueTime(QueueTicket t)
+        {
+            var joined = t.StatusUpdatedAt ?? t.CreatedAt; // check-in / re-queue time
+            var scheduled = t.TicketType == "Online" ? ScheduledAt(t) : null;
+            if (scheduled == null) return joined;
+            return joined <= scheduled.Value + OnlineGracePeriod ? scheduled.Value : joined;
+        }
 
         // Suggested order for the whole health centre (both lanes together):
-        //   1. Senior Citizen / PWD / Pregnant first.
-        //   2. Then whoever has been in line the longest.
-        // Only patients who are physically here (walk-ins and checked-in
-        // online patients) can be called, so an online patient who is late or
-        // never comes does not hold up anyone - the next person is called.
-        private static List<QueueTicket> OrderForCallNext(IEnumerable<QueueTicket> waiting) =>
+        //   1. Patients whose turn has come, before online patients who came
+        //      early for a later appointment.
+        //   2. Among those, Senior Citizen / PWD / Pregnant first.
+        //   3. Then the earliest time in line.
+        // Walk-ins therefore fill the gaps between online appointments, and a
+        // late or absent online patient never leaves the doctor idle: only
+        // patients who are here (walk-ins, checked-in online) can be called.
+        private static List<QueueTicket> OrderForCallNext(IEnumerable<QueueTicket> waiting, DateTime now) =>
             waiting
-                .OrderBy(t => PriorityCategories.Contains(t.PatientCategory) ? 0 : 1)
+                .OrderBy(t => EffectiveQueueTime(t) > now ? 1 : 0)
+                .ThenBy(t => PriorityCategories.Contains(t.PatientCategory) ? 0 : 1)
                 .ThenBy(EffectiveQueueTime)
                 .ThenBy(t => t.CreatedAt)
                 .ToList();
@@ -465,24 +552,35 @@ namespace QuickMend1.Controllers
             var waiting = await _db.QueueTickets.AsNoTracking()
                 .Where(t => t.ServiceDate == d && t.Status == Waiting)
                 .ToListAsync();
-            var order = OrderForCallNext(waiting);
+            var now = DateTime.Now;
+            var order = OrderForCallNext(waiting, now);
             return Ok(order.Take(5).Select(t => new
             {
                 t.QueueNum,
                 t.TicketType,
                 t.PatientName,
                 t.PatientCategory,
-                reason = NextReason(t)
+                reason = NextReason(t, now)
             }));
         }
 
-        private static string NextReason(QueueTicket t)
+        private static string NextReason(QueueTicket t, DateTime now)
         {
-            var since = EffectiveQueueTime(t).ToString("h:mm tt");
-            var lane = t.TicketType == "Online" ? "Online (checked in)" : "Walk-in";
-            return PriorityCategories.Contains(t.PatientCategory)
-                ? $"Priority patient ({t.PatientCategory}), {lane.ToLowerInvariant()}, in line since {since}"
-                : $"{lane}, in line since {since}";
+            var eff = EffectiveQueueTime(t);
+            var at = eff.ToString("h:mm tt");
+            var scheduled = t.TicketType == "Online" ? ScheduledAt(t) : null;
+            string why;
+            if (eff > now)
+                why = $"early for {at} appointment - called now because no one else is waiting";
+            else if (scheduled != null && eff == scheduled.Value)
+                why = $"online appointment at {at}";
+            else if (scheduled != null)
+                why = $"late for {scheduled.Value:h:mm tt} appointment - in line since {at}";
+            else
+                why = $"{(t.TicketType == "Online" ? "online, checked in" : "walk-in")}, in line since {at}";
+            return PriorityCategories.Contains(t.PatientCategory) && eff <= now
+                ? $"Priority patient ({t.PatientCategory}); {why}"
+                : char.ToUpperInvariant(why[0]) + why.Substring(1);
         }
 
         // POST /api/queue/call-next?date=2026-09-02
@@ -500,11 +598,12 @@ namespace QuickMend1.Controllers
                 var waiting = await _db.QueueTickets.AsNoTracking()
                     .Where(t => t.ServiceDate == d && t.Status == Waiting)
                     .ToListAsync();
-                var next = OrderForCallNext(waiting).FirstOrDefault();
+                var now = DateTime.Now;
+                var next = OrderForCallNext(waiting, now).FirstOrDefault();
                 if (next == null)
                     return NotFound(new { error = "No patients are in line. Check in online patients when they arrive." });
 
-                var reason = NextReason(next);
+                var reason = NextReason(next, now);
                 var result = await ChangeStatusAsync(next.QueueNum, d.ToString("yyyy-MM-dd"), new[] { Waiting }, Served,
                     null, sameDayOnly: false, "already called");
                 if (result is OkObjectResult ok)
@@ -519,11 +618,53 @@ namespace QuickMend1.Controllers
             ChangeStatusAsync(queueNum, date, new[] { Waiting }, Served, null, sameDayOnly: false,
                 "Only patients who are in line (waiting) can be called. Confirm and check in online patients first.");
 
-        // Staff checked the online request's details: it becomes a booking.
+        public class ScheduleRequest
+        {
+            public string? Time { get; set; }   // HH:mm, set by the receptionist
+            public string? Note { get; set; }
+        }
+
+        private static bool TryParseTime(string? value, out TimeSpan time) =>
+            TimeSpan.TryParseExact(value, @"hh\:mm", CultureInfo.InvariantCulture, out time);
+
+        // The receptionist called the patient and agreed on a time: the
+        // request becomes an appointment at that time on the requested date.
         [HttpPost("confirm/{queueNum}")]
-        public Task<IActionResult> ConfirmOnline(string queueNum, [FromQuery] string? date) =>
-            ChangeStatusAsync(queueNum, date, new[] { Pending }, Confirmed, null, sameDayOnly: false,
-                "Only online requests awaiting confirmation can be confirmed.", onlineOnly: true);
+        public async Task<IActionResult> ConfirmOnline(string queueNum, [FromQuery] string? date, [FromBody] ScheduleRequest? req)
+        {
+            if (!TryParseTime(req?.Time, out var time))
+                return BadRequest(new { error = "Set the appointment time (for example 09:30) before confirming." });
+            return await ChangeStatusAsync(queueNum, date, new[] { Pending }, Confirmed, req?.Note, sameDayOnly: false,
+                "Only online requests awaiting confirmation can be confirmed.", onlineOnly: true, schedule: time);
+        }
+
+        // Change the appointment time of a confirmed (or checked-in) online
+        // patient, e.g. after calling them back. The status does not change.
+        [HttpPost("reschedule/{queueNum}")]
+        public async Task<IActionResult> Reschedule(string queueNum, [FromQuery] string? date, [FromBody] ScheduleRequest? req)
+        {
+            if (!TryParseTime(req?.Time, out var time))
+                return BadRequest(new { error = "Enter the new appointment time (for example 14:00)." });
+            if (!TryParseServiceDate(date, out var d))
+                return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
+
+            var now = DateTime.Now;
+            var by = Trunc(User.Identity?.Name, 50);
+            var note = Trunc(string.IsNullOrWhiteSpace(req?.Note) ? $"Time changed to {DateTime.Today.Add(time):h:mm tt}" : req!.Note, 255);
+            var allowed = new List<string> { Confirmed, Waiting };
+            var changed = await _db.QueueTickets
+                .Where(t => t.QueueNum == queueNum && t.ServiceDate == d && t.TicketType == "Online" && allowed.Contains(t.Status))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(t => t.ScheduledTime, time)
+                    .SetProperty(t => t.StatusNote, note)
+                    .SetProperty(t => t.StatusUpdatedBy, by));
+            // StatusUpdatedAt is left alone on purpose: for a checked-in patient
+            // it is their check-in time, which the call order depends on.
+            if (changed == 0)
+                return Conflict(new { error = "Only confirmed online appointments can be given a new time." });
+            var updated = await _db.QueueTickets.AsNoTracking().FirstAsync(t => t.QueueNum == queueNum && t.ServiceDate == d);
+            return Ok(updated);
+        }
 
         // Request is invalid or a duplicate: kept on file but never queued.
         [HttpPost("decline/{queueNum}")]
@@ -559,7 +700,7 @@ namespace QuickMend1.Controllers
         // is still in an allowed status, so two staff clicking at the same
         // time cannot both change it (e.g. call the same patient twice).
         private async Task<IActionResult> ChangeStatusAsync(string queueNum, string? date, string[] from, string to,
-            string? reason, bool sameDayOnly, string conflictMessage, bool onlineOnly = false)
+            string? reason, bool sameDayOnly, string conflictMessage, bool onlineOnly = false, TimeSpan? schedule = null)
         {
             if (!TryParseServiceDate(date, out var d))
                 return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
@@ -576,6 +717,7 @@ namespace QuickMend1.Controllers
             var by = Trunc(User.Identity?.Name, 50);
             var note = Trunc(reason, 255);
             var setServedAt = to == Served;
+            var setSchedule = schedule.HasValue;
 
             var allowedFrom = from.ToList(); // List, not array: .NET 10 binds array.Contains to a Span overload EF cannot translate
             var changed = await _db.QueueTickets
@@ -583,6 +725,7 @@ namespace QuickMend1.Controllers
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(t => t.Status, to)
                     .SetProperty(t => t.ServedAt, t => setServedAt ? now : t.ServedAt)
+                    .SetProperty(t => t.ScheduledTime, t => setSchedule ? schedule : t.ScheduledTime)
                     .SetProperty(t => t.StatusUpdatedAt, now)
                     .SetProperty(t => t.StatusUpdatedBy, by)
                     .SetProperty(t => t.StatusNote, note));

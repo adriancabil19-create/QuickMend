@@ -27,6 +27,7 @@ namespace QuickMend1.Data
                 e.Property(x => x.ServiceDate).HasColumnName("service_date").HasColumnType("date");
                 e.Property(x => x.PreferredDate).HasColumnName("preferred_date").HasColumnType("date");
                 e.Property(x => x.PreferredTime).HasColumnName("preferred_time");
+                e.Property(x => x.ScheduledTime).HasColumnName("scheduled_time");
                 e.Property(x => x.CreatedAt).HasColumnName("created_at");
                 e.Property(x => x.ServedAt).HasColumnName("served_at");
                 e.Property(x => x.StatusUpdatedAt).HasColumnName("status_updated_at");

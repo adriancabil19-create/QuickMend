@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS queue_tickets (
     status VARCHAR(16) NOT NULL DEFAULT 'WAITING',
     service_date DATE NOT NULL,
     preferred_date DATE NULL,
-    preferred_time TIME NULL,
+    preferred_time TIME NULL,             -- no longer used (old tickets only)
+    scheduled_time TIME NULL,             -- online: appointment time set by the receptionist
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     served_at DATETIME NULL,
     status_updated_at DATETIME NULL,

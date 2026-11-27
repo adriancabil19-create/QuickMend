@@ -57,9 +57,9 @@ schema upgrades.
 ## Registration types
 
 - **I'm at the clinic** creates a same-day walk-in queue ticket.
-- **Plan a future visit** submits a request for a visit **date** (no time:
-  requests do not reserve a time slot). Clinic staff must confirm it; on the
-  day, the patient checks in at the reception and is called in order of arrival.
+- **Plan a future visit** submits a request for a visit **date**. The
+  receptionist calls the patient on their contact number, agrees on a time and
+  confirms the request with that appointment time.
 
 Configure actual appointment capacity and confirmation operations with the
 clinic before presenting the request as a guaranteed booking.
@@ -72,19 +72,28 @@ lists and "now serving" on the display.
 | Lane | Status flow |
 |---|---|
 | Walk-in | In line → Served, or No-show / Cancelled |
-| Online | To confirm → Booked (or Declined) → Checked in on arrival → Served, or No-show / Cancelled |
+| Online | To confirm → receptionist sets the time (Set time & confirm) or Declines → Checked in on arrival → Served, or No-show / Cancelled |
 
 A no-show or cancelled patient who comes back can be **re-queued** the same day.
 Every change stores who made it, when, and the reason.
 
+The receptionist sees each patient's contact number and reason for visit,
+the times already given out that day, and can **Change time** later.
+
+Walk-ins are first come, first served (Senior Citizen / PWD / Pregnant first);
+their ticket shows how many patients are ahead.
+
 **CALL NEXT PATIENT** chooses across both lanes:
 
-1. Senior Citizen / PWD / Pregnant first.
-2. Then whoever has been in line the longest: walk-ins from registration,
-   online patients from check-in.
+1. Patients whose turn has come, before online patients who arrived early for
+   a later appointment.
+2. Senior Citizen / PWD / Pregnant first.
+3. Then the earliest time: walk-ins from registration; online patients from
+   their appointment time if they check in within 30 minutes of it, otherwise
+   from their check-in time.
 
-Only patients who are present (walk-ins and checked-in online patients) can be
-called, so an online patient who is late or never arrives holds up no one.
+Walk-ins fill the gaps between appointments, and only patients who are present
+can be called, so a late or absent online patient holds up no one.
 
 Staff can still press **CALL** on a specific row to serve out of order.
 **Find patient** searches by family name, first name or ticket number (last 7
