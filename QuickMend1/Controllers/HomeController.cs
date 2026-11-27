@@ -11,6 +11,13 @@ namespace QuickMend1.Controllers
             return View();
         }
 
+        [HttpGet("/monitor")]
+        [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+        public IActionResult Monitor()
+        {
+            return View();
+        }
+
         public IActionResult Privacy()
         {
             return View();

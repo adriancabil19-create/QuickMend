@@ -37,6 +37,8 @@ The application uses `http://localhost:5232` from the project launch settings.
 Once the administrator has been created, remove `InitialAdmin__Password` from
 the process/deployment environment. The bootstrap value is only read when the
 staff table has no users.
+Staff sign-in uses a sliding 30-day expiry; activity renews it, while manual
+logout remains available.
 
 For hosted environments:
 
@@ -103,6 +105,9 @@ Staff can still press **CALL** on a specific row to serve out of order.
 **Find patient** searches by family name, first name or ticket number (last 7
 days and upcoming bookings) and can check in or reprint a lost ticket.
 Nurses and doctors see the queue read-only.
+The **Live Monitor** opens a separate display-only page at `/monitor`. It shows
+the latest ticket called and the next five patients in the same combined order
+used by **CALL NEXT**; it does not display patient names or reasons.
 
 The Docker image sets `TZ=Asia/Manila` so "today" and ticket times follow
 Philippine time on hosts that run in UTC (such as Railway).

@@ -89,11 +89,6 @@ function resetAllData() {
     totalPatients = 0;
     pendingQueue = 0;
 
-    ['monitorServingWalkIn', 'monitorServingOnline'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.innerText = "--";
-    });
-
     updateDashboardStats();
     updateQueueUI();
     updateTableUI();
@@ -392,8 +387,7 @@ function switchTab(tabId) {
         if (examForm) examForm.reset();
         examPrefilledName = '';
     }
-    const sections = ['overview', 'forms', 'pedia', 'childhealth', 'checkup', 'records', 'single-record', 'queue', 'displaySection', 'summary', 'manageusers'];
-    const sidebar = document.getElementById('sidebar') || document.querySelector('.sidebar');
+    const sections = ['overview', 'forms', 'pedia', 'childhealth', 'checkup', 'records', 'single-record', 'queue', 'summary', 'manageusers'];
 
     sections.forEach(s => {
         const el = document.getElementById('tab-' + s) || document.getElementById(s + '-section') || document.getElementById(s);
@@ -403,86 +397,60 @@ function switchTab(tabId) {
     document.querySelectorAll('.menu-item').forEach(m => m.classList.remove('active'));
     const title = document.getElementById('dashHeaderTitle');
 
-    if (tabId === 'displaySection') {
-        const displayTab = document.getElementById('displaySection');
-        if (displayTab) {
-            displayTab.style.display = 'block';
-            title.innerText = "Live Queue Monitor";
-            if (sidebar) sidebar.style.display = 'none';
-            const navDisplay = document.getElementById('nav-display');
-            if (navDisplay) navDisplay.classList.add('active');
-
-            if (document.documentElement.requestFullscreen) {
-                document.documentElement.requestFullscreen();
-            } else if (document.documentElement.webkitRequestFullscreen) {
-                document.documentElement.webkitRequestFullscreen();
-            } else if (document.documentElement.msRequestFullscreen) {
-                document.documentElement.msRequestFullscreen();
-            }
+    if (tabId === 'queue') {
+        const queueTab = document.getElementById('tab-queue');
+        if (queueTab) {
+            queueTab.style.display = 'block';
+            title.innerText = "Live Patient Queue";
+            const navQueue = document.getElementById('nav-queue');
+            if (navQueue) navQueue.classList.add('active');
+            updateQueueUI();
         }
-    } else {
-        if (sidebar) sidebar.style.display = 'block';
-        if (document.fullscreenElement) {
-            if (document.exitFullscreen) document.exitFullscreen();
+    } else if (tabId === 'overview') {
+        document.getElementById('tab-overview').style.display = 'block';
+        title.innerText = "Staff Dashboard Overview";
+        document.getElementById('nav-overview').classList.add('active');
+    } else if (tabId === 'forms') {
+        document.getElementById('tab-forms').style.display = 'block';
+        title.innerText = "Case Investigation Form";
+        document.getElementById('nav-case').classList.add('active');
+    } else if (tabId === 'pedia') {
+        document.getElementById('tab-pedia').style.display = 'block';
+        title.innerText = "Clinic Pedia Record";
+        document.getElementById('nav-pedia').classList.add('active');
+    } else if (tabId === 'childhealth') {
+        document.getElementById('tab-childhealth').style.display = 'block';
+        title.innerText = "Child Health Record";
+        document.getElementById('nav-childhealth').classList.add('active');
+    } else if (tabId === 'checkup') {
+        const checkupSec = document.getElementById('checkup-section');
+        if (checkupSec) checkupSec.style.display = 'block';
+        title.innerText = "Medical Examination Form";
+        const navCheckup = document.getElementById('nav-checkup');
+        if (navCheckup) navCheckup.classList.add('active');
+    } else if (tabId === 'records') {
+        document.getElementById('tab-records').style.display = 'block';
+        title.innerText = "Patient Records Table";
+        document.getElementById('nav-records').classList.add('active');
+        updateTableUI();
+    } else if (tabId === 'summary') {
+        const summaryTab = document.getElementById('tab-summary');
+        if (summaryTab) {
+            summaryTab.style.display = 'block';
+            title.innerText = "Patient Forms Summary";
+            updateSummaryTableUI();
         }
-
-        if (tabId === 'queue') {
-            const queueTab = document.getElementById('tab-queue');
-            if (queueTab) {
-                queueTab.style.display = 'block';
-                title.innerText = "Live Patient Queue";
-                const navQueue = document.getElementById('nav-queue');
-                if (navQueue) navQueue.classList.add('active');
-                updateQueueUI();
-            }
-        } else if (tabId === 'overview') {
-            document.getElementById('tab-overview').style.display = 'block';
-            title.innerText = "Staff Dashboard Overview";
-            document.getElementById('nav-overview').classList.add('active');
-        } else if (tabId === 'forms') {
-            document.getElementById('tab-forms').style.display = 'block';
-            title.innerText = "Case Investigation Form";
-            document.getElementById('nav-case').classList.add('active');
-        } else if (tabId === 'pedia') {
-            document.getElementById('tab-pedia').style.display = 'block';
-            title.innerText = "Clinic Pedia Record";
-            document.getElementById('nav-pedia').classList.add('active');
-        } else if (tabId === 'childhealth') {
-            document.getElementById('tab-childhealth').style.display = 'block';
-            title.innerText = "Child Health Record";
-            document.getElementById('nav-childhealth').classList.add('active');
-        }
-        else if (tabId === 'checkup') {
-            const checkupSec = document.getElementById('checkup-section');
-            if (checkupSec) checkupSec.style.display = 'block';
-            title.innerText = "Medical Examination Form";
-            const navCheckup = document.getElementById('nav-checkup');
-            if (navCheckup) navCheckup.classList.add('active');
-        }
-        else if (tabId === 'records') {
-            document.getElementById('tab-records').style.display = 'block';
-            title.innerText = "Patient Records Table";
-            document.getElementById('nav-records').classList.add('active');
-            updateTableUI();
-        } else if (tabId === 'summary') {
-            const summaryTab = document.getElementById('tab-summary');
-            if (summaryTab) {
-                summaryTab.style.display = 'block';
-                title.innerText = "Patient Forms Summary";
-                updateSummaryTableUI();
-            }
-        } else if (tabId === 'single-record') {
-            document.getElementById('tab-single-record').style.display = 'block';
-            document.getElementById('nav-pedia').classList.add('active');
-        } else if (tabId === 'manageusers') {
-            const usersTab = document.getElementById('tab-manageusers');
-            if (usersTab) {
-                usersTab.style.display = 'block';
-                title.innerText = "Manage Staff Accounts";
-                const navUsers = document.getElementById('nav-manageusers');
-                if (navUsers) navUsers.classList.add('active');
-                loadUsersList();
-            }
+    } else if (tabId === 'single-record') {
+        document.getElementById('tab-single-record').style.display = 'block';
+        document.getElementById('nav-pedia').classList.add('active');
+    } else if (tabId === 'manageusers') {
+        const usersTab = document.getElementById('tab-manageusers');
+        if (usersTab) {
+            usersTab.style.display = 'block';
+            title.innerText = "Manage Staff Accounts";
+            const navUsers = document.getElementById('nav-manageusers');
+            if (navUsers) navUsers.classList.add('active');
+            loadUsersList();
         }
     }
 }
@@ -678,26 +646,6 @@ function applyQueueRoleUI() {
         ? 'View only - the receptionist calls and updates patients.' : '');
 }
 
-// Public display: each lane shows its own "now serving" and next 5 tickets.
-function renderMonitor(data, stats) {
-    const fill = (id, list) => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        const next = list.filter(p => p.status === 'WAITING').slice(0, 5);
-        el.innerHTML = next.length ? next.map(p => `<li>${escapeHtml(p.queueNum)}</li>`).join('') : '<li>--</li>';
-    };
-    if (data) {
-        fill('monitorUpcomingWalkIn', data.walkIn || []);
-        fill('monitorUpcomingOnline', data.online || []);
-    }
-    if (stats) {
-        setText('monitorServingWalkIn', stats.walkIn ? stats.walkIn.nowServing : '--');
-        setText('monitorServingOnline', stats.online ? stats.online.nowServing : '--');
-        setText('laneWalkInServing', stats.walkIn ? stats.walkIn.nowServing : '--');
-        setText('laneOnlineServing', stats.online ? stats.online.nowServing : '--');
-    }
-}
-
 let appointmentOverviewLastRefresh = 0;
 let appointmentOverviewRequest = null;
 
@@ -836,7 +784,6 @@ async function updateQueueUI() {
         setText('laneOnlineBooked', online.filter(p => p.status === 'CONFIRMED').length);
         setText('laneOnlineToConfirm', online.filter(p => p.status === 'PENDING').length);
         setText('laneClosedCount', closed.length);
-        renderMonitor(data, null);
         if (canControlQueue()) updateCallNextPreview();
     } catch (err) {
         console.error(err);
@@ -1465,7 +1412,8 @@ async function updateDashboardStats() {
             if (stats.cancelled) parts.push(`${stats.cancelled} cancelled`);
             breakdown.innerText = parts.join(' · ');
         }
-        renderMonitor(null, stats);
+        setText('laneWalkInServing', stats.walkIn ? stats.walkIn.nowServing : '--');
+        setText('laneOnlineServing', stats.online ? stats.online.nowServing : '--');
     } catch (err) {
         console.error(err);
     }

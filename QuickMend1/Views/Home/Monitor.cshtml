@@ -1,0 +1,53 @@
+@{
+    Layout = null;
+    ViewData["Title"] = "Live Queue Monitor";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101b2d" />
+    <title>QuickMend | Live Queue Monitor</title>
+    <link rel="stylesheet" href="~/css/monitor.css" asp-append-version="true" />
+</head>
+<body>
+    <main class="monitor-shell">
+        <header class="monitor-header">
+            <div>
+                <p class="monitor-eyebrow">QUICKMEND</p>
+                <h1>Live Queue</h1>
+                <p id="monitorDate" class="monitor-date">Loading today's queue…</p>
+            </div>
+            <button type="button" id="monitorFullscreen" class="monitor-fullscreen">Full screen</button>
+        </header>
+
+        <div class="monitor-board">
+            <section class="monitor-now-card" aria-labelledby="monitorNowTitle">
+                <p id="monitorNowTitle" class="monitor-section-label">NOW SERVING</p>
+                <strong id="monitorNowServing" class="monitor-now-number" aria-live="polite">--</strong>
+                <p class="monitor-now-caption">Please proceed to reception</p>
+            </section>
+
+            <section class="monitor-next-card" aria-labelledby="monitorNextTitle">
+                <div class="monitor-next-header">
+                    <div>
+                        <p class="monitor-section-label">COMBINED CALL ORDER</p>
+                        <h2 id="monitorNextTitle">Up next</h2>
+                    </div>
+                    <span class="monitor-live-indicator"><span></span> LIVE</span>
+                </div>
+                <ol id="monitorNextList" class="monitor-next-list">
+                    <li class="monitor-empty">Loading queue…</li>
+                </ol>
+            </section>
+        </div>
+
+        <footer class="monitor-footer">
+            <p id="monitorConnectionStatus" role="status" aria-live="polite">Connecting to the live queue…</p>
+            <p>Walk-in and online patients are shown together in the receptionist's call order.</p>
+        </footer>
+    </main>
+    <script src="~/js/monitor.js" asp-append-version="true"></script>
+</body>
+</html>

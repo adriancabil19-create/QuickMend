@@ -297,9 +297,9 @@
                         <span class="menu-text">Summary Table</span>
                     </a>
 
-                    <a href="javascript:void(0)" class="menu-item" id="nav-display" onclick="switchTab('displaySection')">
+                    <a href="/monitor" target="_blank" rel="noopener noreferrer" class="menu-item" id="nav-display">
                         <span class="menu-icon">🖥️</span>
-                        <span class="menu-text">Display</span>
+                        <span class="menu-text">Live Monitor</span>
                     </a>
 
                     <a href="javascript:void(0)" class="menu-item" id="nav-manageusers" onclick="switchTab('manageusers')">
@@ -646,31 +646,6 @@
                             </div>
                         </div>
                     </div>
-
-                    <! -- Display -->
-
-                    <div id="displaySection" class="dashboard-content-area" style="display: none; padding: 20px;">
-                        <div class="monitor-grid">
-                            <div class="monitor-lane">
-                                <div class="monitor-lane-title">WALK-IN</div>
-                                <div class="monitor-label">NOW SERVING</div>
-                                <div id="monitorServingWalkIn" class="monitor-number">--</div>
-                                <div class="monitor-label">NEXT</div>
-                                <ol id="monitorUpcomingWalkIn" class="monitor-upcoming"><li>--</li></ol>
-                            </div>
-                            <div class="monitor-lane monitor-lane-online">
-                                <div class="monitor-lane-title">ONLINE</div>
-                                <div class="monitor-label">NOW SERVING</div>
-                                <div id="monitorServingOnline" class="monitor-number">--</div>
-                                <div class="monitor-label">NEXT</div>
-                                <ol id="monitorUpcomingOnline" class="monitor-upcoming"><li>--</li></ol>
-                            </div>
-                        </div>
-                        <p class="monitor-footnote">Senior citizens, PWDs and pregnant patients are served first in the walk-in lane. Online patients: please check in at the reception on your visit day.</p>
-
-                        <button onclick="switchTab('overview')" class="monitor-exit">Exit Full Screen</button>
-                    </div>
-
 
                     <div id="tab-single-record" style="display: none; padding: 30px;">
 

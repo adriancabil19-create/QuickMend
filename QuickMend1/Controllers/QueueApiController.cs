@@ -503,6 +503,38 @@ namespace QuickMend1.Controllers
             });
         }
 
+        // Public monitor data contains ticket numbers only and follows the
+        // same combined call order used by CALL NEXT.
+        [HttpGet("monitor")]
+        [AllowAnonymous]
+        [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<IActionResult> GetLiveMonitor([FromQuery] string? date)
+        {
+            if (!TryParseServiceDate(date, out var d))
+                return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
+
+            var day = await _db.QueueTickets.AsNoTracking()
+                .Where(t => t.ServiceDate == d && (t.Status == Waiting || t.Status == Served))
+                .ToListAsync();
+            var nowServing = day
+                .Where(t => t.Status == Served && t.ServedAt != null)
+                .OrderByDescending(t => t.ServedAt)
+                .Select(t => t.QueueNum)
+                .FirstOrDefault() ?? "--";
+            var now = DateTime.Now;
+            var next = OrderForCallNext(day.Where(t => t.Status == Waiting), now)
+                .Take(5)
+                .Select(t => new { t.QueueNum })
+                .ToList();
+
+            return Ok(new
+            {
+                serviceDate = d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                nowServing,
+                next
+            });
+        }
+
         // GET /api/queue/search?q=dela cruz
         // For a patient who lost/forgot their ticket: finds tickets by family
         // name, first name or ticket number, from the last 7 days onward

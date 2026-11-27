@@ -1840,23 +1840,3 @@ input[type="radio"] {
     .appointment-overview-header { flex-direction: column; }
     .appointment-days { grid-auto-columns: minmax(138px, 72vw); }
 }
-
-/* ---- Public display: one column per lane ---- */
-.monitor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; min-height: 78vh; }
-.monitor-lane {
-    background: #fff; border-top: 8px solid #1e4d92; border-radius: 12px; padding: 24px;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.05); text-align: center; display: flex; flex-direction: column;
-}
-.monitor-lane-online { border-top-color: #00695c; }
-.monitor-lane-title { font-size: 2rem; font-weight: 800; color: #1e4d92; letter-spacing: 2px; }
-.monitor-lane-online .monitor-lane-title, .monitor-lane-online .monitor-number { color: #00695c; }
-.monitor-label { color: #64748b; font-weight: bold; letter-spacing: 1px; margin-top: 10px; }
-.monitor-number { font-size: clamp(4rem, 11vw, 9rem); font-weight: 800; color: #1e4d92; line-height: 1.1; }
-.monitor-upcoming { list-style: none; padding: 0; margin: 8px 0 0; font-size: 1.8rem; font-weight: 700; color: #333; }
-.monitor-upcoming li { padding: 6px 0; border-bottom: 1px solid #f0f2f5; }
-.monitor-footnote { text-align: center; color: #475569; font-size: 1.1rem; margin-top: 16px; }
-.monitor-exit {
-    position: fixed; bottom: 20px; right: 20px; opacity: 0.5; background: #1e4d92; color: #fff;
-    border: none; padding: 10px; border-radius: 5px; cursor: pointer;
-}
-@media (max-width: 800px) { .monitor-grid { grid-template-columns: 1fr; } }
