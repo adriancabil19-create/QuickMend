@@ -1501,15 +1501,23 @@ function completePatientConsultation() { updateDashboardStats(); }
 // to stay in sync (the old same-browser-only 'storage' event can't see
 // changes made on a different machine). Every 5s is frequent enough for a
 // clinic queue without hammering the server.
-setInterval(() => {
-    updateQueueUI();
-    updateDashboardStats();
-    // Keep Patient Records fresh so newly registered patients appear
-    // without a manual refresh (only for roles allowed to see records).
-    const recordsTab = document.getElementById('tab-records');
-    if (currentUser && ['Admin', 'Nurse', 'Doctor'].includes(currentUser.role) &&
-        recordsTab && recordsTab.style.display !== 'none') {
-        updateTableUI();
+let queuePollInProgress = false;
+setInterval(async () => {
+    const scheduleDialog = document.getElementById('scheduleDialog');
+    if (queuePollInProgress || (scheduleDialog && scheduleDialog.open)) return;
+
+    queuePollInProgress = true;
+    try {
+        await Promise.all([updateQueueUI(), updateDashboardStats()]);
+        // Keep Patient Records fresh so newly registered patients appear
+        // without a manual refresh (only for roles allowed to see records).
+        const recordsTab = document.getElementById('tab-records');
+        if (currentUser && ['Admin', 'Nurse', 'Doctor'].includes(currentUser.role) &&
+            recordsTab && recordsTab.style.display !== 'none') {
+            await updateTableUI();
+        }
+    } finally {
+        queuePollInProgress = false;
     }
 }, 5000);
 
