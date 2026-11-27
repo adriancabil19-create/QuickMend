@@ -887,6 +887,8 @@ async function openScheduleDialog(mode, queueNum, date) {
     saveButton.disabled = true;
     saveButton.innerText = 'LOADING...';
     dlg.showModal();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    if (scheduleTarget !== activeTarget || !dlg.open) return;
 
     let p, dayList = [], dayData, callOrder = null;
     try {
