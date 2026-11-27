@@ -38,8 +38,9 @@ The application uses `http://localhost:5232` from the project launch settings.
 Once the administrator has been created, remove `InitialAdmin__Password` from
 the process/deployment environment. The bootstrap value is only read when the
 staff table has no users.
-Staff sign-in uses a sliding 30-day expiry; activity renews it, while manual
-logout remains available.
+Staff sign-in has no inactivity timeout. The session cookie ends when the
+browser session closes, when the user logs out, or when their account is
+deactivated.
 
 The monitor runs as a separate web service. For local testing, point it at the
 running account app and start it in another terminal:

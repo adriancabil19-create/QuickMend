@@ -65,7 +65,7 @@ namespace QuickMend1.Controllers
             await HttpContext.SignInAsync(
                 CookieAuthenticationDefaults.AuthenticationScheme,
                 new ClaimsPrincipal(identity),
-                new AuthenticationProperties { IsPersistent = true, ExpiresUtc = DateTimeOffset.UtcNow.AddDays(30) });
+                new AuthenticationProperties { IsPersistent = false, ExpiresUtc = DateTimeOffset.MaxValue });
 
             return Ok(new { username = user.Username, role = user.Role, fullName = user.FullName ?? user.Username });
         }

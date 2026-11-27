@@ -30,7 +30,7 @@ window.fetch = async function (...args) {
     const dashboardVisible = dashboardEl && dashboardEl.style.display !== 'none';
     if (res.status === 401 && dashboardVisible) {
         currentUser = null;
-        alert("Your session has expired. Please log in again.");
+        alert("Your session is no longer valid. Please log in again.");
         showWelcome();
     }
     return res;
