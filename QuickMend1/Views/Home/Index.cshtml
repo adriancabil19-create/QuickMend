@@ -34,7 +34,7 @@
                         <div class="spacer" style="margin: 10px 0; color: #888; font-size: 0.8rem;">OR</div>
                         <button type="button" class="btn primary-btn choice-btn" onclick="showOnlineForm()">
                             PLAN A FUTURE VISIT
-                            <span>Send your preferred date and time to the clinic. This is a request, not a confirmed appointment.</span>
+                            <span>Tell the clinic which day you plan to visit. This is a request, not a confirmed appointment.</span>
                         </button>
                     </div>
                     <button type="button" class="back-link" onclick="showWelcome()">← Back</button>
@@ -108,7 +108,7 @@
                 <div id="onlineFormState" style="display: none;">
                     <h3 class="form-title">FUTURE VISIT REQUEST</h3>
                     <p class="form-hint"><span class="required-mark">*</span> Required fields</p>
-                    <p class="appointment-notice">Choose when you would prefer to visit. The clinic must confirm availability; this request does not reserve a time slot.</p>
+                    <p class="appointment-notice">Choose the day you plan to visit. The clinic will confirm your request. There are no time slots: on your visit day, check in at the reception and you will be called in order of arrival.</p>
                     <div class="form-scroll-container">
                         <form id="onlineRegistrationForm">
                             <label class="field-label" for="onlineLastName">Last Name <span class="required-mark" aria-hidden="true">*</span></label>
@@ -158,12 +158,8 @@
 
                             <div class="form-row">
                                 <div class="form-col">
-                                    <label class="field-label" for="onlineDate">Preferred Date <span class="required-mark" aria-hidden="true">*</span></label>
+                                    <label class="field-label" for="onlineDate">Visit Date <span class="required-mark" aria-hidden="true">*</span></label>
                                     <input type="date" id="onlineDate" class="form-input" required>
-                                </div>
-                                <div class="form-col">
-                                    <label class="field-label" for="onlineTime">Preferred Time <span class="required-mark" aria-hidden="true">*</span></label>
-                                    <input type="time" id="onlineTime" class="form-input" required>
                                 </div>
                             </div>
 
@@ -329,7 +325,7 @@
                             <button type="button" class="btn q-btn q-btn-primary call-next-btn" onclick="callNextPatient()">CALL NEXT PATIENT</button>
                             <div class="call-next-info">
                                 <div><strong>Next up:</strong> <span id="callNextPreview">--</span></div>
-                                <div class="call-next-rule">Order: patients whose turn has come (priority first) &rarr; online patients keep their booked time if they check in within 30 minutes; late arrivals line up by arrival &rarr; early arrivals only if no one else is waiting.</div>
+                                <div class="call-next-rule">Order: Senior Citizen / PWD / Pregnant first, then whoever has been in line the longest (walk-ins from registration, online patients from check-in). Online patients who have not arrived are skipped.</div>
                                 <div id="callNextResult" class="call-next-result" role="status" aria-live="polite"></div>
                             </div>
                         </div>
@@ -350,7 +346,7 @@
                                             <th>QUEUE NO.</th>
                                             <th>PATIENT NAME</th>
                                             <th>TYPE</th>
-                                            <th>BOOKED TIME</th>
+                                            <th>REGISTERED</th>
                                             <th>STATUS</th>
                                             <th>ACTION</th>
                                         </tr>
@@ -397,7 +393,7 @@
                                                 <th>QUEUE NO.</th>
                                                 <th>PATIENT NAME</th>
                                                 <th>TYPE OF PATIENT</th>
-                                                <th>BOOKED TIME</th>
+                                                <th>REQUESTED</th>
                                                 <th>STATUS</th>
                                                 <th>ACTION</th>
                                             </tr>
@@ -618,7 +614,7 @@
                                 <ol id="monitorUpcomingOnline" class="monitor-upcoming"><li>--</li></ol>
                             </div>
                         </div>
-                        <p class="monitor-footnote">Senior citizens, PWDs and pregnant patients are served first in the walk-in lane. Online patients: please check in at the reception when you arrive.</p>
+                        <p class="monitor-footnote">Senior citizens, PWDs and pregnant patients are served first in the walk-in lane. Online patients: please check in at the reception on your visit day.</p>
 
                         <button onclick="switchTab('overview')" class="monitor-exit">Exit Full Screen</button>
                     </div>

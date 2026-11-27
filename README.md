@@ -57,8 +57,9 @@ schema upgrades.
 ## Registration types
 
 - **I'm at the clinic** creates a same-day walk-in queue ticket.
-- **Plan a future visit** submits a preferred date/time request. It is not a
-  confirmed appointment or reserved capacity; clinic staff must confirm it.
+- **Plan a future visit** submits a request for a visit **date** (no time:
+  requests do not reserve a time slot). Clinic staff must confirm it; on the
+  day, the patient checks in at the reception and is called in order of arrival.
 
 Configure actual appointment capacity and confirmation operations with the
 clinic before presenting the request as a guaranteed booking.
@@ -78,11 +79,12 @@ Every change stores who made it, when, and the reason.
 
 **CALL NEXT PATIENT** chooses across both lanes:
 
-1. Patients whose turn has come, before early arrivals for a later booking.
-2. Senior Citizen / PWD / Pregnant first.
-3. Then the earliest time in line. An online patient who checks in within
-   30 minutes of their booked time keeps that time; a later arrival lines up by
-   check-in time. A late patient's slot therefore goes to whoever is waiting.
+1. Senior Citizen / PWD / Pregnant first.
+2. Then whoever has been in line the longest: walk-ins from registration,
+   online patients from check-in.
+
+Only patients who are present (walk-ins and checked-in online patients) can be
+called, so an online patient who is late or never arrives holds up no one.
 
 Staff can still press **CALL** on a specific row to serve out of order.
 **Find patient** searches by family name, first name or ticket number (last 7

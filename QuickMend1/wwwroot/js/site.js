@@ -146,7 +146,7 @@ function printQueueTicket(queueNumber, type, appointment = null) {
                 <div class="number">${escapeHtml(queueNumber)}</div>
                 <div class="divider"></div>
                 ${appointment
-                    ? `<div class="appointment">Preferred visit:<br>${escapeHtml(appointment.date)}<br>${escapeHtml(appointment.time)}</div><div class="divider"></div>`
+                    ? `<div class="appointment">Visit date:<br>${escapeHtml(appointment.date)}</div><div class="divider"></div>`
                     : ''}
                 <div class="footer">
                     ${appointment
@@ -488,10 +488,9 @@ function switchTab(tabId) {
 // (W-xx / ON-xx), its own "now serving" and its own list. Order is decided
 // by the server (QueueApiController.GetQueue):
 //   walk-in : priority patients first, then first come first served
-//   online  : checked-in patients by booked time, then bookings not yet
-//             here, then requests still to confirm
+//   online  : checked-in patients by arrival (priority first), then
+//             bookings not yet here, then requests to confirm
 const PRIORITY_CATEGORIES = ["Senior Citizen", "PWD", "Pregnant"];
-const LATE_AFTER_MINUTES = 30; // a confirmed booking is flagged LATE this long after its time
 
 const STATUS_TEXT = {
     PENDING: 'TO CONFIRM',
@@ -502,14 +501,6 @@ const STATUS_TEXT = {
     CANCELLED: 'CANCELLED',
     DECLINED: 'DECLINED'
 };
-
-// "08:30:00" or "08:30" -> "8:30 AM"
-function formatClock(timeStr) {
-    if (!timeStr) return '';
-    const parts = String(timeStr).split(':').map(Number);
-    if (isNaN(parts[0])) return '';
-    return new Date(2000, 0, 1, parts[0], parts[1] || 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
 
 // "2026-11-20" -> "Nov 20, 2026"
 function formatLongDate(dateStr) {
@@ -522,21 +513,9 @@ function ticketDate(p) {
     return String(p.serviceDate || '').substring(0, 10);
 }
 
-// What the receptionist sees for an online patient: the time to call them.
+// Online lane: when the request was sent (there are no booked times).
 function preferredLabel(p) {
-    const time = formatClock(p.preferredTime);
-    if (!time) return '—';
-    const day = p.preferredDate ? String(p.preferredDate).substring(0, 10) : '';
-    return (day && day !== currentViewingDate) ? formatLongDate(day) + ' ' + time : time;
-}
-
-// A confirmed booking whose time passed LATE_AFTER_MINUTES ago, today.
-function isLate(p) {
-    if (p.status !== 'CONFIRMED' || !p.preferredTime || ticketDate(p) !== getTodayString()) return false;
-    const [h, m] = String(p.preferredTime).split(':').map(Number);
-    const booked = new Date();
-    booked.setHours(h, m || 0, 0, 0);
-    return Date.now() - booked.getTime() > LATE_AFTER_MINUTES * 60000;
+    return new Date(p.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 // Only Admin/Receptionist control the queue; Nurse/Doctor view it.
@@ -547,7 +526,7 @@ function canControlQueue() {
 function statusLabel(p) {
     const s = p.status;
     return `<span class="q-status q-status-${escapeAttr(s)}">${escapeHtml(STATUS_TEXT[s] || s)}</span>`
-        + (isLate(p) ? `<span class="q-late">LATE – not checked in</span>` : '');
+;
 }
 
 function qBtn(label, cls, op, p, title) {
@@ -824,7 +803,7 @@ async function runQueueSearch(term) {
                 <td><strong>${escapeHtml(p.queueNum)}</strong></td>
                 <td>${escapeHtml(p.patientName)}</td>
                 <td>${escapeHtml(p.ticketType)}</td>
-                <td>${p.ticketType === 'Online' ? escapeHtml(formatClock(p.preferredTime) || '—') : '—'}</td>
+                <td>${escapeHtml(new Date(p.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</td>
                 <td>${statusLabel(p)}</td>
                 <td>${queueActions(p, false)}</td>
             </tr>`).join('');
@@ -873,7 +852,6 @@ async function reprintTicket(queueNum, date) {
     if (p.ticketType === 'Online') {
         printQueueTicket(p.queueNum, 'Online', {
             date: formatLongDate(p.preferredDate || ticketDate(p)),
-            time: formatClock(p.preferredTime),
             confirmed: p.status !== 'PENDING'
         });
     } else {
@@ -981,7 +959,6 @@ document.getElementById('onlineRegistrationForm').addEventListener('submit', asy
     const form = this;
     const val = id => document.getElementById(id).value.trim();
     const preferredDate = document.getElementById('onlineDate').value;
-    const preferredTime = document.getElementById('onlineTime').value;
 
     if (preferredDate < getTodayString()) {
         alert("Please choose today or a later date for your appointment.");
@@ -999,8 +976,7 @@ document.getElementById('onlineRegistrationForm').addEventListener('submit', asy
         contact: val('onlineContact'),
         address: val('onlineAddress'),
         reasonForVisit: val('onlineReason'),
-        preferredDate: preferredDate || null,
-        preferredTime: preferredTime || null
+        preferredDate: preferredDate || null
     });
     if (!ticket) return;
 
@@ -1009,11 +985,10 @@ document.getElementById('onlineRegistrationForm').addEventListener('submit', asy
 
     document.getElementById('displayQueueNumber').innerText = ticket.queueNum;
     latestAppointmentRequest = {
-        date: formatLongDate(preferredDate),
-        time: formatClock(preferredTime)
+        date: formatLongDate(preferredDate)
     };
     document.getElementById('displayAppointment').innerText =
-        'Preferred visit: ' + latestAppointmentRequest.date + ' at ' + latestAppointmentRequest.time;
+        'Visit date: ' + latestAppointmentRequest.date + '. Check in at the reception on that day.';
     document.getElementById('queueModal').style.display = 'flex';
     form.reset();
 });

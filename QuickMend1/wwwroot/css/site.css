@@ -1784,7 +1784,6 @@ input[type="radio"] {
 .q-status-CONFIRMED { background: #e3f2fd; color: #1e4d92; }
 .q-status-SERVED { background: #e8f5e9; color: #2e7d32; }
 .q-status-NO_SHOW, .q-status-CANCELLED, .q-status-DECLINED { background: #eceff1; color: #455a64; }
-.q-late { display: block; color: #c0392b; font-size: 0.75rem; font-weight: bold; margin-top: 3px; }
 
 .call-next-card { display: flex; gap: 16px; align-items: center; padding: 14px 15px; margin-bottom: 16px; flex-wrap: wrap; }
 .call-next-btn { font-size: 1rem; padding: 12px 22px; min-height: 48px; font-weight: bold; }

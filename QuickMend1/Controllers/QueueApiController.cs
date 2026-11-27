@@ -49,9 +49,9 @@ namespace QuickMend1.Controllers
             public string? Address { get; set; }
             public string? ReasonForVisit { get; set; }
 
-            // Online registration only
+            // Online registration only: the day the patient plans to visit.
+            // There is no time: a request does not reserve a time slot.
             public string? PreferredDate { get; set; }
-            public string? PreferredTime { get; set; }
         }
 
         private static string? Trunc(string? value, int max)
@@ -141,9 +141,6 @@ namespace QuickMend1.Controllers
                     DateTimeStyles.None, out var preferredDate) ||
                 preferredDate.Date < DateTime.Today)
                 return BadRequest(new { error = "Choose a valid visit date that is today or later." });
-            if (!TimeSpan.TryParseExact(req.PreferredTime, @"hh\:mm", CultureInfo.InvariantCulture,
-                    out _))
-                return BadRequest(new { error = "Choose a valid preferred visit time." });
 
             var ticket = await CreateTicketAsync("Online", req);
             return Ok(ticket);
@@ -161,9 +158,6 @@ namespace QuickMend1.Controllers
                 CultureInfo.InvariantCulture, DateTimeStyles.None, out var pd) ? pd.Date : null;
             if (type == "Online" && preferredDate.HasValue && preferredDate.Value >= DateTime.Today)
                 serviceDate = preferredDate.Value;
-
-            TimeSpan? preferredTime = TimeSpan.TryParseExact(req.PreferredTime, @"hh\:mm",
-                CultureInfo.InvariantCulture, out var pt) ? pt : null;
 
             // Atomically bump the per-day, per-type counter. This single
             // statement is what actually prevents duplicate ticket numbers
@@ -214,7 +208,7 @@ namespace QuickMend1.Controllers
                 Status = type == "Online" ? Pending : Waiting,
                 ServiceDate = serviceDate,
                 PreferredDate = preferredDate,
-                PreferredTime = preferredTime,
+                PreferredTime = null, // no time slots; column kept for older tickets
                 CreatedAt = DateTime.Now
             };
             _db.QueueTickets.Add(ticket);
@@ -300,14 +294,14 @@ namespace QuickMend1.Controllers
                 .ThenBy(t => t.CreatedAt)
                 .ToList();
 
-            // Online lane: patients who have arrived (WAITING) first, by their
-            // booked time; then confirmed bookings not yet here; then requests
-            // still to confirm.
+            // Online lane: patients who have arrived (WAITING) first, priority
+            // patients first, then in the order they checked in; then confirmed
+            // bookings not yet here; then requests still to confirm.
             var online = tickets
                 .Where(t => t.TicketType == "Online" && (t.Status == Waiting || t.Status == Confirmed || t.Status == Pending))
                 .OrderBy(t => t.Status == Waiting ? 0 : t.Status == Confirmed ? 1 : 2)
-                .ThenBy(t => t.PreferredTime ?? TimeSpan.MaxValue)
-                .ThenBy(t => t.CreatedAt)
+                .ThenBy(t => t.Status == Waiting && PriorityCategories.Contains(t.PatientCategory) ? 0 : 1)
+                .ThenBy(t => t.Status == Waiting ? (t.StatusUpdatedAt ?? t.CreatedAt) : t.CreatedAt)
                 .ToList();
 
             // Logged-in staff (including the nurse's/doctor's read-only queue
@@ -442,39 +436,23 @@ namespace QuickMend1.Controllers
             return Ok(results);
         }
 
-        // How long after their booked time an online patient keeps their slot.
-        // Checked in later than this, they line up by arrival like a walk-in.
-        private static readonly TimeSpan OnlineGracePeriod = TimeSpan.FromMinutes(30);
-
-        // When a patient "joined the line" for call-next ordering.
+        // When a patient joined the line, for call-next ordering:
         //   Walk-in: when they registered (or were re-queued).
-        //   Online, checked in on time (or early): their booked time - they
-        //     keep the slot they booked.
-        //   Online, checked in late: the time they checked in - their slot
-        //     was already given to whoever was waiting, so they don't jump
-        //     ahead of patients who were here.
-        private static DateTime EffectiveQueueTime(QueueTicket t)
-        {
-            var joined = t.StatusUpdatedAt ?? t.CreatedAt; // check-in / re-queue time
-            if (t.TicketType != "Online" || t.PreferredTime == null)
-                return t.StatusUpdatedAt ?? t.CreatedAt;
-
-            var booked = t.ServiceDate.Date + t.PreferredTime.Value;
-            return joined <= booked + OnlineGracePeriod ? booked : joined;
-        }
+        //   Online : when they checked in at the health centre (or were
+        //            re-queued). Online requests have a date but no time,
+        //            so they line up by arrival, like walk-ins.
+        private static DateTime EffectiveQueueTime(QueueTicket t) => t.StatusUpdatedAt ?? t.CreatedAt;
 
         // Suggested order for the whole health centre (both lanes together):
-        //   1. Patients whose turn has come (effective time <= now) before
-        //      early online arrivals whose booked time is still ahead.
-        //   2. Among those, Senior Citizen / PWD / Pregnant first.
-        //   3. Then earliest effective time.
-        // So if an online patient is late, the next walk-in is called in
-        // their place, and the doctor never sits idle while someone waits.
-        private static List<QueueTicket> OrderForCallNext(IEnumerable<QueueTicket> waiting, DateTime now) =>
+        //   1. Senior Citizen / PWD / Pregnant first.
+        //   2. Then whoever has been in line the longest.
+        // Only patients who are physically here (walk-ins and checked-in
+        // online patients) can be called, so an online patient who is late or
+        // never comes does not hold up anyone - the next person is called.
+        private static List<QueueTicket> OrderForCallNext(IEnumerable<QueueTicket> waiting) =>
             waiting
-                .OrderBy(t => EffectiveQueueTime(t) > now ? 1 : 0)
-                .ThenBy(t => PriorityCategories.Contains(t.PatientCategory) ? 0 : 1)
-                .ThenBy(t => EffectiveQueueTime(t))
+                .OrderBy(t => PriorityCategories.Contains(t.PatientCategory) ? 0 : 1)
+                .ThenBy(EffectiveQueueTime)
                 .ThenBy(t => t.CreatedAt)
                 .ToList();
 
@@ -487,27 +465,24 @@ namespace QuickMend1.Controllers
             var waiting = await _db.QueueTickets.AsNoTracking()
                 .Where(t => t.ServiceDate == d && t.Status == Waiting)
                 .ToListAsync();
-            var order = OrderForCallNext(waiting, DateTime.Now);
+            var order = OrderForCallNext(waiting);
             return Ok(order.Take(5).Select(t => new
             {
                 t.QueueNum,
                 t.TicketType,
                 t.PatientName,
                 t.PatientCategory,
-                reason = NextReason(t, DateTime.Now)
+                reason = NextReason(t)
             }));
         }
 
-        private static string NextReason(QueueTicket t, DateTime now)
+        private static string NextReason(QueueTicket t)
         {
-            var eff = EffectiveQueueTime(t);
-            if (eff > now) return $"Early for {eff:h:mm tt} booking - called now because no one else is waiting";
-            if (PriorityCategories.Contains(t.PatientCategory)) return $"Priority patient ({t.PatientCategory})";
-            if (t.TicketType == "Online" && t.PreferredTime != null)
-                return eff == t.ServiceDate.Date + t.PreferredTime.Value
-                    ? $"Online booking for {eff:h:mm tt}"
-                    : $"Arrived late for booking - in line since {eff:h:mm tt}";
-            return $"Walk-in, in line since {eff:h:mm tt}";
+            var since = EffectiveQueueTime(t).ToString("h:mm tt");
+            var lane = t.TicketType == "Online" ? "Online (checked in)" : "Walk-in";
+            return PriorityCategories.Contains(t.PatientCategory)
+                ? $"Priority patient ({t.PatientCategory}), {lane.ToLowerInvariant()}, in line since {since}"
+                : $"{lane}, in line since {since}";
         }
 
         // POST /api/queue/call-next?date=2026-09-02
@@ -525,11 +500,11 @@ namespace QuickMend1.Controllers
                 var waiting = await _db.QueueTickets.AsNoTracking()
                     .Where(t => t.ServiceDate == d && t.Status == Waiting)
                     .ToListAsync();
-                var next = OrderForCallNext(waiting, DateTime.Now).FirstOrDefault();
+                var next = OrderForCallNext(waiting).FirstOrDefault();
                 if (next == null)
                     return NotFound(new { error = "No patients are in line. Check in online patients when they arrive." });
 
-                var reason = NextReason(next, DateTime.Now);
+                var reason = NextReason(next);
                 var result = await ChangeStatusAsync(next.QueueNum, d.ToString("yyyy-MM-dd"), new[] { Waiting }, Served,
                     null, sameDayOnly: false, "already called");
                 if (result is OkObjectResult ok)
