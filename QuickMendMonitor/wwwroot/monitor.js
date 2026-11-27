@@ -74,6 +74,32 @@
         } catch (error) { console.error(error); }
     }
 
+    const nowRoom = document.getElementById('monitorNowRoom');
+    const caption = document.getElementById('monitorNowCaption');
+    const captionFil = document.getElementById('monitorNowCaptionFil');
+    const roomsList = document.getElementById('monitorRooms');
+
+    // Where the called patient should go, and what each room is serving.
+    function showRooms(room, rooms, done) {
+        nowRoom.hidden = !room;
+        nowRoom.textContent = room ? `→ ${room}` : '';
+        caption.textContent = done ? 'Please wait for the next number' : room ? `Please go to ${room}` : 'Please go to the reception desk';
+        captionFil.textContent = done ? 'Hintayin po ang susunod na numero' : room ? `Pumunta po sa ${room}` : 'Pumunta po sa reception desk';
+        nowCard.classList.toggle('is-done', !!done);
+        roomsList.replaceChildren();
+        (rooms || []).forEach(r => {
+            const li = document.createElement('li');
+            const name = document.createElement('span');
+            const num = document.createElement('strong');
+            name.textContent = r.name;
+            num.textContent = r.queueNum || 'Free';
+            if (!r.queueNum) li.className = 'is-free';
+            li.append(name, num);
+            roomsList.appendChild(li);
+        });
+        roomsList.hidden = !rooms || rooms.length < 2;
+    }
+
     function showServing(value) {
         const none = !value || value === '--';
         // Before the first call of the day, say so instead of showing dashes.
@@ -97,6 +123,7 @@
             if (!response.ok) throw new Error('Queue monitor request failed.');
             const data = await response.json();
             showServing(data.nowServing);
+            showRooms(data.nowServing && data.nowServing !== '--' ? data.nowServingRoom : null, data.rooms, !!data.nowServingDone);
             const date = new Date(`${data.serviceDate}T12:00:00+08:00`);
             dateLabel.textContent = date.toLocaleDateString('en-PH', {
                 weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila'

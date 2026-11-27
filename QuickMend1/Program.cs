@@ -185,6 +185,22 @@ using (var scope = app.Services.CreateScope())
         """);
     await db.Database.ExecuteSqlRawAsync(
         """
+        CREATE TABLE IF NOT EXISTS `consult_rooms` (
+            `name` VARCHAR(30) NOT NULL,
+            `is_ready` TINYINT(1) NOT NULL DEFAULT 1,
+            `ready_since` DATETIME NULL,
+            `ready_by` VARCHAR(50) NULL,
+            `current_ticket_id` INT NULL,
+            PRIMARY KEY (`name`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
+    // Rooms come from Clinic:Rooms ("Room 1,Room 2" by default); new names
+    // are added as ready, existing rows keep their state.
+    foreach (var roomName in QuickMend1.Controllers.QueueApiController.ConfiguredRooms(builder.Configuration))
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT IGNORE INTO consult_rooms (name, is_ready, ready_since) VALUES ({roomName}, 1, {DateTime.Now})");
+    await db.Database.ExecuteSqlRawAsync(
+        """
         CREATE TABLE IF NOT EXISTS `patient_record_audit` (
             `id` BIGINT NOT NULL AUTO_INCREMENT,
             `record_id` INT NOT NULL,
@@ -211,6 +227,8 @@ using (var scope = app.Services.CreateScope())
         (Table: "queue_tickets", Column: "queued_at", Definition: "DATETIME NULL"),
         (Table: "queue_tickets", Column: "priority_verified", Definition: "TINYINT(1) NOT NULL DEFAULT 0"),
         (Table: "queue_tickets", Column: "priority_verified_by", Definition: "VARCHAR(50) NULL"),
+        (Table: "queue_tickets", Column: "room", Definition: "VARCHAR(30) NULL"),
+        (Table: "queue_tickets", Column: "consult_done_at", Definition: "DATETIME NULL"),
         (Table: "patient_records", Column: "deleted_reason", Definition: "VARCHAR(255) NULL"),
         (Table: "patient_records", Column: "updated_by", Definition: "VARCHAR(50) NULL"),
         (Table: "staff_users", Column: "security_stamp", Definition: "VARCHAR(64) NULL")

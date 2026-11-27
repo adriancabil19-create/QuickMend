@@ -108,6 +108,17 @@ date of birth shows an age under 60.
 called** with **Undo call** (10 minutes; they keep their original place) and
 **Didn't come in** (recorded as a no-show instead of served).
 
+**Consultation rooms.** Set the room names with `Clinic__Rooms` (comma
+separated; default `Room 1,Room 2`). When a doctor or nurse finishes, they
+press **Done, ready for next** in the **My room** panel on their Queue tab
+(choose the room once per device). The desk sees that room turn green with a
+**Call next to Room 2** button and a pop-up alert; **Call next patient**
+sends the patient to the room that has been ready longest, or asks which room
+if none is ready. The monitor shows the number with its room
+("W-03 → Room 2") and what each room is serving. Calling the next patient to a
+room also closes the previous consultation if Done was not pressed. The
+Today page shows the average consultation time.
+
 **History.** Every queue change (registration, confirm, time change, check-in,
 call, undo, no-show, cancel, priority check, end-of-day close) is written to
 the insert-only `queue_ticket_events` table; open it from **Find a patient →
@@ -141,7 +152,20 @@ can be called, so a late or absent online patient holds up no one.
 Staff can still press **CALL** on a specific row to serve out of order.
 **Find patient** searches by family name, first name or ticket number (last 7
 days and upcoming bookings) and can check in or reprint a lost ticket.
-Nurses and doctors see the queue read-only.
+Nurses and doctors see the queue read-only (plus their **My room** panel).
+
+**Roles.** Receptionist: queue only. Nurse: intake: vital signs, chief
+complaint and details on the patient profile, and the Case Investigation, Pedia
+Clinic and Child Health records. Doctor: everything a nurse can do plus the
+**diagnosis / recommendations** and the **Medical Examination** form (the
+server refuses these from a nurse). Admin: everything, plus staff accounts and
+removing records. Kiosk: patient registration only.
+
+**Patient records** list one row per person across all dates, with search
+(name, case no., ticket, mobile, barangay) and filters (visit date range, sex,
+patient type, form, age), sorting and paging. Visits are joined only when
+last name, first name and birthday match; the same name with a different
+birthday stays separate and is flagged "Same name, different birthday".
 
 **Patient records** keep a full copy of the record before every save and
 delete in `patient_record_audit`. If two people edit the same profile, the

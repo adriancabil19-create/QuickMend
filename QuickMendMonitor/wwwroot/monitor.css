@@ -168,3 +168,17 @@ button { font: inherit; }
     .monitor-footer { flex-direction: column; }
 }
 .monitor-now-number.is-empty ~ .monitor-now-caption { display: none; }
+
+/* Room for the current call, and what each room is serving */
+.monitor-now-room { margin: 0 0 0.3em; font-size: 3.2rem; font-weight: 800; color: var(--accent); }
+.monitor-rooms { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 28px 0 0; padding: 0; list-style: none; }
+.monitor-rooms li {
+    display: flex; align-items: baseline; gap: 12px;
+    padding: 8px 18px; border-radius: 999px;
+    border: 1px solid var(--card-line);
+    font-size: 1.4rem; color: var(--text-2);
+}
+.monitor-rooms strong { color: var(--text); font-size: 1.6rem; }
+.monitor-rooms li.is-free strong { color: var(--text-2); font-weight: 600; }
+/* Latest call finished: keep the number visible but quieter. */
+.monitor-now-card.is-done .monitor-now-number { color: var(--text-2); }

@@ -2392,3 +2392,68 @@ button.menu-item:hover, button.menu-item.active { background: rgb(255 255 255 / 
 .sidebar > *:not(.sidebar-menu) { flex: none; }
 .sidebar-menu { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .menu-item { overflow: clip; }
+
+/* Consultation rooms (desk) */
+.rooms-strip { flex-basis: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.room-card {
+    display: grid; gap: 6px; align-content: start;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+.room-card.is-ready { border-color: var(--success); background: var(--success-tint); }
+.room-name { margin: 0; font-weight: 800; font-size: 1.05rem; color: var(--ink); }
+.room-state { margin: 0; color: var(--ink-2); }
+.room-state small { display: block; color: var(--ink-3); font-size: 0.85rem; }
+.room-card.is-ready .room-state { color: var(--success); font-weight: 700; }
+.room-card .q-btn { justify-self: start; }
+
+/* My room (doctor / nurse) */
+.my-room-card { padding: 20px; margin-bottom: 16px; }
+.my-room-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.my-room-title { margin: 0; font-size: 1.2rem; }
+.my-room-pick { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink-2); }
+.my-room-pick .form-input { width: auto; min-width: 140px; margin: 0; }
+.my-room-body { margin-top: 14px; }
+.my-room-now { margin: 0 0 14px; font-size: 1.15rem; }
+.my-room-now small { display: block; color: var(--ink-3); font-size: 0.9rem; margin-top: 2px; }
+.my-room-num { font-size: 1.6rem; font-weight: 800; color: var(--accent); margin-right: 8px; }
+.my-room-status { margin: 0; font-weight: 700; color: var(--success); font-size: 1.1rem; }
+.my-room-help { margin: 6px 0 0; color: var(--ink-2); }
+.btn.my-room-done { width: auto; padding: 0 28px; min-height: 52px; font-size: 1.1rem; margin: 0; }
+
+/* Patient records: search and filters */
+.records-count { color: var(--ink-2); font-weight: 600; }
+.records-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 12px 14px;
+    align-items: end;
+    padding: 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+}
+.records-filters label, .rf-label { display: block; font-size: 0.85rem; font-weight: 700; color: var(--ink-2); margin-bottom: 4px; }
+.records-filters .form-input { margin: 0; min-height: 42px; }
+.rf-search { grid-column: 1 / -1; }
+.rf-age-inputs { display: flex; align-items: center; gap: 6px; }
+.rf-age-inputs .form-input { min-width: 0; }
+.rf-actions .btn { width: auto; margin: 0; min-height: 42px; padding: 0 16px; }
+.records-table td { vertical-align: top; }
+.form-chip {
+    display: inline-block; margin: 1px 2px 1px 0; padding: 2px 8px;
+    border-radius: 999px; background: var(--accent-tint); color: var(--accent);
+    font-size: 0.8rem; font-weight: 700; white-space: nowrap;
+}
+.same-name-flag {
+    display: inline-block; margin-top: 4px; padding: 2px 8px;
+    border-radius: var(--radius-sm); background: var(--warn-tint); color: var(--warn-ink);
+    font-size: 0.8rem; font-weight: 700;
+}
+.records-pager { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 12px 16px; color: var(--ink-2); }
+.visit-list li { grid-template-columns: 8rem 1fr; }
+.visit-list .visit-open { justify-self: start; margin-top: 4px; }
+
+/* Doctor-only field shown to a nurse */
+.diagnosis-input.is-doctor-only { background: var(--sunken); color: var(--ink-2); cursor: not-allowed; }

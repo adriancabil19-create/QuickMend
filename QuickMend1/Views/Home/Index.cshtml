@@ -338,16 +338,29 @@
                         <!-- One button for both lanes: fills the gap when an online patient is late. -->
                         <p id="queueStale" class="queue-stale" role="status" hidden></p>
 
+                        <!-- Doctor / nurse: their consultation room and the Done button. -->
+                        <section class="records-card my-room-card" id="myRoomCard" aria-labelledby="myRoomTitle" hidden>
+                            <div class="my-room-head">
+                                <h2 id="myRoomTitle" class="my-room-title">My room</h2>
+                                <label class="my-room-pick">
+                                    <span>Room</span>
+                                    <select id="myRoomSelect" class="form-input"></select>
+                                </label>
+                            </div>
+                            <div id="myRoomBody" class="my-room-body" aria-live="polite"></div>
+                        </section>
+
                         <div class="records-card call-next-card" id="callNextCard">
                             <button type="button" class="btn q-btn q-btn-primary call-next-btn" onclick="callNextPatient(this)">Call next patient</button>
                             <div class="call-next-info">
                                 <div><strong>Next up:</strong> <span id="callNextPreview">--</span></div>
                                 <details class="call-next-rule">
                                     <summary>How the order is decided</summary>
-                                    <p>Patients whose turn has come go first. Among them, <em>verified</em> Senior Citizen / PWD / Pregnant patients go first, then the earliest time. A priority claim counts only after you press <strong>Verify ID</strong>. Online patients keep their appointment time if they check in within 30 minutes of it; later arrivals line up by check-in time. Walk-ins fill the gaps between appointments. Patients who are not here are never called.</p>
+                                    <p>The patient goes to the room that said it is ready (the one waiting longest). If no room is ready, you choose the room. Patients whose turn has come go first. Among them, <em>verified</em> Senior Citizen / PWD / Pregnant patients go first, then the earliest time. A priority claim counts only after you press <strong>Verify ID</strong>. Online patients keep their appointment time if they check in within 30 minutes of it; later arrivals line up by check-in time. Walk-ins fill the gaps between appointments. Patients who are not here are never called.</p>
                                 </details>
                                 <div id="callNextResult" class="call-next-result" role="status" aria-live="polite"></div>
                             </div>
+                            <div class="rooms-strip" id="roomsStrip" aria-live="polite"></div>
                             <div id="recentlyCalled" class="recently-called" hidden>
                                 <h3 class="recently-called-title">Recently called</h3>
                                 <ul id="recentlyCalledList" class="recently-called-list"></ul>
@@ -461,56 +474,108 @@
                         <div class="records-card">
                             <div class="records-header">
                                 <h3>Patient records</h3>
+                                <span id="recordsCount" class="records-count" role="status" aria-live="polite"></span>
                             </div>
 
-                            <div class="records-date-bar">
-                                <label for="recordsDateFilter">Records for:</label>
-                                <button type="button" class="date-nav-btn" onclick="shiftViewingDate(-1)" title="Previous day">&#9664;</button>
-                                <input type="date" id="recordsDateFilter" onchange="changeDashboardDate(this.value)">
-                                <button type="button" class="date-nav-btn" onclick="shiftViewingDate(1)" title="Next day">&#9654;</button>
-                                <button type="button" class="date-today-btn" onclick="changeDashboardDate(getTodayString())">Today</button>
-                                <span id="recordsDateSummary" class="records-date-summary"></span>
-                            </div>
-
-                            <div class="table-controls">
-                                <div>
-                                    Show
-                                    <select id="entryLimit">
-                                        <option>10</option>
-                                        <option>25</option>
+                            <form id="recordsFilters" class="records-filters" role="search" autocomplete="off">
+                                <div class="rf-search">
+                                    <label for="rfQuery">Search</label>
+                                    <input type="search" id="rfQuery" class="form-input" maxlength="100"
+                                           placeholder="Name, case no., ticket, mobile number or barangay">
+                                </div>
+                                <div class="rf-field">
+                                    <label for="rfRange">Visit date</label>
+                                    <select id="rfRange" class="form-input">
+                                        <option value="all">All dates</option>
+                                        <option value="today">Today</option>
+                                        <option value="7">Last 7 days</option>
+                                        <option value="30">Last 30 days</option>
+                                        <option value="month">This month</option>
+                                        <option value="year">This year</option>
+                                        <option value="custom">Custom range…</option>
                                     </select>
-                                    entries
                                 </div>
-                                <div>
-                                    Search: <input type="text" id="recordSearch" placeholder="Type name or case...">
+                                <div class="rf-field rf-custom" hidden>
+                                    <label for="rfFrom">From</label>
+                                    <input type="date" id="rfFrom" class="form-input">
                                 </div>
-                            </div>
+                                <div class="rf-field rf-custom" hidden>
+                                    <label for="rfTo">To</label>
+                                    <input type="date" id="rfTo" class="form-input">
+                                </div>
+                                <div class="rf-field">
+                                    <label for="rfSex">Sex</label>
+                                    <select id="rfSex" class="form-input">
+                                        <option value="">Any</option>
+                                        <option value="Female">Female</option>
+                                        <option value="Male">Male</option>
+                                    </select>
+                                </div>
+                                <div class="rf-field">
+                                    <label for="rfType">Patient type</label>
+                                    <select id="rfType" class="form-input">
+                                        <option value="">Any</option>
+                                        <option value="Regular">Regular</option>
+                                        <option value="Senior Citizen">Senior Citizen</option>
+                                        <option value="PWD">PWD</option>
+                                        <option value="Pregnant">Pregnant</option>
+                                    </select>
+                                </div>
+                                <div class="rf-field">
+                                    <label for="rfForm">Has form</label>
+                                    <select id="rfForm" class="form-input">
+                                        <option value="">Any</option>
+                                        <option value="Case Investigation">Case investigation</option>
+                                        <option value="Medical Examination">Medical examination</option>
+                                        <option value="Clinic Pedia Record">Pedia clinic record</option>
+                                        <option value="Child Health Record">Child health record</option>
+                                    </select>
+                                </div>
+                                <div class="rf-field rf-age">
+                                    <span class="rf-label" id="rfAgeLabel">Age</span>
+                                    <div class="rf-age-inputs" role="group" aria-labelledby="rfAgeLabel">
+                                        <input type="number" id="rfAgeMin" class="form-input" min="0" max="130" placeholder="From" aria-label="Age from">
+                                        <span aria-hidden="true">–</span>
+                                        <input type="number" id="rfAgeMax" class="form-input" min="0" max="130" placeholder="To" aria-label="Age to">
+                                    </div>
+                                </div>
+                                <div class="rf-field">
+                                    <label for="rfSort">Sort by</label>
+                                    <select id="rfSort" class="form-input">
+                                        <option value="recent">Latest visit first</option>
+                                        <option value="name">Name (A–Z)</option>
+                                        <option value="visits">Most visits</option>
+                                    </select>
+                                </div>
+                                <div class="rf-actions">
+                                    <button type="button" id="rfClear" class="btn btn-quiet">Clear filters</button>
+                                </div>
+                            </form>
 
                             <div class="table-responsive">
-                                <table class="patient-table">
+                                <table class="patient-table records-table">
                                     <thead>
                                         <tr>
-                                            <th>Case No.</th>
-                                            <th>Queue No.</th>
-                                            <th>Last Name</th>
-                                            <th>First Name</th>
-                                            <th>Middle Name</th>
-                                            <th>Gender</th>
-                                            <th>Age</th>
-                                            <th>Contact No.</th>
-                                            <th>Form</th>
-                                            <th>Action</th>
+                                            <th scope="col">Patient</th>
+                                            <th scope="col">Age / sex</th>
+                                            <th scope="col">Contact</th>
+                                            <th scope="col">Visits</th>
+                                            <th scope="col">Last visit</th>
+                                            <th scope="col">Case no.</th>
+                                            <th scope="col">Forms</th>
+                                            <th scope="col">Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody id="patientRecordsBody">
-                                        <tr>
-                                            <td colspan="10" style="text-align: center; padding: 40px; color: var(--ink-3); font-style: italic;">
-                                                No data available in table
-                                            </td>
-                                        </tr>
+                                        <tr><td colspan="8" class="queue-empty">Loading patient records…</td></tr>
                                     </tbody>
                                 </table>
                             </div>
+                            <nav class="records-pager" aria-label="Patient record pages">
+                                <button type="button" id="rfPrev" class="btn q-btn q-btn-outline">← Previous</button>
+                                <span id="rfPageInfo"></span>
+                                <button type="button" id="rfNext" class="btn q-btn q-btn-outline">Next →</button>
+                            </nav>
                         </div>
                     </div>
 

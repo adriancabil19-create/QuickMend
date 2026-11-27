@@ -33,6 +33,22 @@ namespace QuickMend1.Models
         // queue as Regular.
         public bool PriorityVerified { get; set; }
         public string? PriorityVerifiedBy { get; set; }
+
+        // Consultation room the patient was called to, and when the doctor
+        // pressed "Done" (or the next patient was called to that room).
+        public string? Room { get; set; }
+        public DateTime? ConsultDoneAt { get; set; }
+    }
+
+    // One row per consultation room (names come from Clinic:Rooms).
+    // IsReady: the doctor said they are free for the next patient.
+    public class ConsultRoom
+    {
+        public string Name { get; set; } = "";
+        public bool IsReady { get; set; }
+        public DateTime? ReadySince { get; set; }
+        public string? ReadyBy { get; set; }
+        public int? CurrentTicketId { get; set; }
     }
 
     // Insert-only history of every queue change: who, when, why, and the

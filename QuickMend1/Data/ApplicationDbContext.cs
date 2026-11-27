@@ -12,6 +12,7 @@ namespace QuickMend1.Data
         public DbSet<PatientRecord> PatientRecords => Set<PatientRecord>();
         public DbSet<StaffUser> StaffUsers => Set<StaffUser>();
         public DbSet<QueueTicketEvent> QueueTicketEvents => Set<QueueTicketEvent>();
+        public DbSet<ConsultRoom> ConsultRooms => Set<ConsultRoom>();
         public DbSet<PatientRecordAudit> PatientRecordAudits => Set<PatientRecordAudit>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -39,6 +40,19 @@ namespace QuickMend1.Data
                 e.Property(x => x.QueuedAt).HasColumnName("queued_at");
                 e.Property(x => x.PriorityVerified).HasColumnName("priority_verified");
                 e.Property(x => x.PriorityVerifiedBy).HasColumnName("priority_verified_by").HasMaxLength(50);
+                e.Property(x => x.Room).HasColumnName("room").HasMaxLength(30);
+                e.Property(x => x.ConsultDoneAt).HasColumnName("consult_done_at");
+            });
+
+            modelBuilder.Entity<ConsultRoom>(e =>
+            {
+                e.ToTable("consult_rooms");
+                e.HasKey(x => x.Name);
+                e.Property(x => x.Name).HasColumnName("name").HasMaxLength(30);
+                e.Property(x => x.IsReady).HasColumnName("is_ready");
+                e.Property(x => x.ReadySince).HasColumnName("ready_since");
+                e.Property(x => x.ReadyBy).HasColumnName("ready_by").HasMaxLength(50);
+                e.Property(x => x.CurrentTicketId).HasColumnName("current_ticket_id");
             });
 
             modelBuilder.Entity<QueueTicketEvent>(e =>

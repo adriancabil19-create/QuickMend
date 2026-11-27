@@ -28,7 +28,19 @@ CREATE TABLE IF NOT EXISTS queue_tickets (
     queued_at DATETIME NULL,              -- when the patient took their place in line
     priority_verified TINYINT(1) NOT NULL DEFAULT 0,  -- priority counts only once staff verify the ID
     priority_verified_by VARCHAR(50) NULL,
+    room VARCHAR(30) NULL,                -- consultation room the patient was called to
+    consult_done_at DATETIME NULL,        -- doctor pressed Done (or next patient called to the room)
     UNIQUE KEY uq_ticket_per_day (service_date, queue_num)
+);
+
+-- Consultation rooms (names from the Clinic:Rooms setting). is_ready = the
+-- doctor said they are free; current_ticket_id = patient now in the room.
+CREATE TABLE IF NOT EXISTS consult_rooms (
+    name VARCHAR(30) NOT NULL PRIMARY KEY,
+    is_ready TINYINT(1) NOT NULL DEFAULT 1,
+    ready_since DATETIME NULL,
+    ready_by VARCHAR(50) NULL,
+    current_ticket_id INT NULL
 );
 
 -- Insert-only history of every queue change (who, when, why, old/new time).

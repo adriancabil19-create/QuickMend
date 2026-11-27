@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -25,9 +25,93 @@ namespace QuickMend1.Controllers
         private static readonly string[] PriorityCategories = { "Senior Citizen", "PWD", "Pregnant" };
         private static readonly string[] ValidPatientCategories = { "Regular", "Senior Citizen", "PWD", "Pregnant" };
 
-        public QueueApiController(ApplicationDbContext db)
+        private readonly IConfiguration _config;
+
+        public QueueApiController(ApplicationDbContext db, IConfiguration config)
         {
             _db = db;
+            _config = config;
+        }
+
+        // Consultation rooms, from Clinic:Rooms (comma separated). Default:
+        // two rooms. One name means a single-room clinic.
+        public static List<string> ConfiguredRooms(IConfiguration config) =>
+            (config["Clinic:Rooms"] ?? "Room 1,Room 2")
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(r => r.Length > 30 ? r[..30] : r)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+        private List<string> Rooms => ConfiguredRooms(_config);
+
+        // The room a call goes to: the one asked for, or the only room.
+        private string? ResolveRoom(string? requested, out string? error)
+        {
+            error = null;
+            var rooms = Rooms;
+            if (!string.IsNullOrWhiteSpace(requested))
+            {
+                var match = rooms.FirstOrDefault(r => string.Equals(r, requested.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (match == null) error = "That room does not exist. Refresh the page and choose a room.";
+                return match;
+            }
+            if (rooms.Count == 1) return rooms[0];
+            if (rooms.Count > 1) error = "Choose which room the patient should go to.";
+            return null;
+        }
+
+        // Room status for staff screens: who is in each room, or since when it is free.
+        private async Task<List<object>> RoomStatusAsync()
+        {
+            var rooms = Rooms;
+            var rows = await _db.ConsultRooms.AsNoTracking().Where(r => rooms.Contains(r.Name)).ToListAsync();
+            var ids = rows.Where(r => r.CurrentTicketId != null).Select(r => r.CurrentTicketId!.Value).ToList();
+            var current = await _db.QueueTickets.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync();
+            return rooms.Select(name =>
+            {
+                var row = rows.FirstOrDefault(r => r.Name == name);
+                var t = row?.CurrentTicketId is int id ? current.FirstOrDefault(x => x.Id == id) : null;
+                // A patient called on an earlier day no longer counts as in the room.
+                if (t != null && (t.Status != Served || t.ServiceDate.Date != DateTime.Today)) t = null;
+                return (object)new
+                {
+                    name,
+                    ready = row == null || row.IsReady,
+                    row?.ReadySince,
+                    row?.ReadyBy,
+                    current = t == null ? null : new { t.QueueNum, t.PatientName, t.ServedAt, t.TicketType }
+                };
+            }).ToList();
+        }
+
+        // After a call: the room is busy with this patient. The previous
+        // patient in that room counts as finished if the doctor never pressed Done.
+        private async Task OccupyRoomAsync(string room, QueueTicket ticket, DateTime now)
+        {
+            var row = await _db.ConsultRooms.FirstOrDefaultAsync(r => r.Name == room);
+            if (row == null) { row = new ConsultRoom { Name = room }; _db.ConsultRooms.Add(row); }
+            if (row.CurrentTicketId is int prev && prev != ticket.Id)
+            {
+                var before = await _db.QueueTickets.FirstOrDefaultAsync(t => t.Id == prev && t.Status == Served && t.ConsultDoneAt == null);
+                if (before != null) before.ConsultDoneAt = now;
+            }
+            row.IsReady = false;
+            row.ReadySince = null;
+            row.ReadyBy = null;
+            row.CurrentTicketId = ticket.Id;
+            await _db.SaveChangesAsync();
+        }
+
+        // Undo / missed: the room this patient was called to is free again.
+        private async Task FreeRoomOfAsync(int ticketId, string? by, DateTime now)
+        {
+            var row = await _db.ConsultRooms.FirstOrDefaultAsync(r => r.CurrentTicketId == ticketId);
+            if (row == null) return;
+            row.IsReady = true;
+            row.ReadySince = now;
+            row.ReadyBy = by;
+            row.CurrentTicketId = null;
+            await _db.SaveChangesAsync();
         }
 
         public class NewTicketRequest
@@ -449,7 +533,7 @@ namespace QuickMend1.Controllers
             // or a patient who did not come in can be marked as missed.
             var recentlyCalled = await _db.QueueTickets.AsNoTracking()
                 .Where(t => t.ServiceDate == d && t.Status == Served && t.ServedAt != null)
-                .OrderByDescending(t => t.ServedAt)
+                .OrderByDescending(t => t.ServedAt).ThenByDescending(t => t.Id)
                 .Take(5)
                 .ToListAsync();
 
@@ -467,9 +551,12 @@ namespace QuickMend1.Controllers
                     t.ServiceDate,
                     t.ServedAt,
                     t.StatusUpdatedBy,
+                    t.Room,
+                    t.ConsultDoneAt,
                     canUndo = t.ServedAt >= DateTime.Now - UndoCallWindow
                 }),
-                undoCallMinutes = (int)UndoCallWindow.TotalMinutes
+                undoCallMinutes = (int)UndoCallWindow.TotalMinutes,
+                rooms = await RoomStatusAsync()
             });
         }
 
@@ -586,7 +673,7 @@ namespace QuickMend1.Controllers
 
             var day = await _db.QueueTickets
                 .Where(t => t.ServiceDate == d)
-                .Select(t => new { t.TicketType, t.Status, t.CreatedAt, t.ServedAt, t.QueueNum })
+                .Select(t => new { t.Id, t.TicketType, t.Status, t.CreatedAt, t.ServedAt, t.QueueNum, t.ConsultDoneAt })
                 .ToListAsync();
 
             int Count(string type, params string[] statuses) =>
@@ -594,7 +681,7 @@ namespace QuickMend1.Controllers
 
             string NowServing(string type) => day
                 .Where(t => t.TicketType == type && t.Status == Served && t.ServedAt != null)
-                .OrderByDescending(t => t.ServedAt)
+                .OrderByDescending(t => t.ServedAt).ThenByDescending(t => t.Id)
                 .Select(t => t.QueueNum)
                 .FirstOrDefault() ?? "--";
 
@@ -602,6 +689,9 @@ namespace QuickMend1.Controllers
             // using walk-ins served that day (registration -> called).
             // Online tickets are excluded: they are booked ahead of the visit,
             // so their registration time is not when they started waiting.
+            // Consultation time = called -> doctor pressed Done (or the next
+            // patient was called to the same room).
+            var consults = day.Where(t => t.Status == Served && t.ServedAt != null && t.ConsultDoneAt != null).ToList();
             var servedWalkIns = day
                 .Where(t => t.TicketType == "Walk-in" && t.Status == Served && t.ServedAt != null)
                 .ToList();
@@ -613,7 +703,7 @@ namespace QuickMend1.Controllers
             var nowServingOnline = NowServing("Online");
             var latest = day
                 .Where(t => t.Status == Served && t.ServedAt != null)
-                .OrderByDescending(t => t.ServedAt)
+                .OrderByDescending(t => t.ServedAt).ThenByDescending(t => t.Id)
                 .Select(t => t.QueueNum)
                 .FirstOrDefault();
 
@@ -640,6 +730,9 @@ namespace QuickMend1.Controllers
                 cancelled = day.Count(t => t.Status == Cancelled),
                 avgWaitMinutes,
                 servedCount = servedWalkIns.Count,
+                avgConsultMinutes = consults.Count == 0 ? (double?)null
+                    : Math.Round(consults.Average(t => Math.Max(0, (t.ConsultDoneAt!.Value - t.ServedAt!.Value).TotalMinutes)), 1),
+                consultCount = consults.Count,
                 nowServing = latest ?? "--"
             });
         }
@@ -661,7 +754,7 @@ namespace QuickMend1.Controllers
                 .ToListAsync();
             var nowServing = day
                 .Where(t => t.Status == Served && t.ServedAt != null)
-                .OrderByDescending(t => t.ServedAt)
+                .OrderByDescending(t => t.ServedAt).ThenByDescending(t => t.Id)
                 .Select(t => t.QueueNum)
                 .FirstOrDefault() ?? "--";
             var now = DateTime.Now;
@@ -688,6 +781,19 @@ namespace QuickMend1.Controllers
             {
                 serviceDate = d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 nowServing,
+                // The room only matters while that consultation is still going.
+                nowServingRoom = day.Where(t => t.Status == Served && t.ServedAt != null)
+                    .OrderByDescending(t => t.ServedAt).ThenByDescending(t => t.Id)
+                    .Select(t => t.ConsultDoneAt == null ? t.Room : null).FirstOrDefault(),
+                nowServingDone = day.Where(t => t.Status == Served && t.ServedAt != null)
+                    .OrderByDescending(t => t.ServedAt).ThenByDescending(t => t.Id)
+                    .Select(t => t.ConsultDoneAt != null).FirstOrDefault(),
+                rooms = Rooms.Select(r => new
+                {
+                    name = r,
+                    queueNum = day.Where(t => t.Status == Served && t.Room == r && t.ConsultDoneAt == null && t.ServedAt != null)
+                        .OrderByDescending(t => t.ServedAt).ThenByDescending(t => t.Id).Select(t => t.QueueNum).FirstOrDefault()
+                }),
                 next
             });
         }
@@ -820,10 +926,12 @@ namespace QuickMend1.Controllers
         // POST /api/queue/call-next?date=2026-09-02
         // Calls the patient at the top of the combined order above.
         [HttpPost("call-next")]
-        public async Task<IActionResult> CallNext([FromQuery] string? date)
+        public async Task<IActionResult> CallNext([FromQuery] string? date, [FromQuery] string? room)
         {
             if (!TryParseServiceDate(date, out var d))
                 return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
+            var target = ResolveRoom(room, out var roomError);
+            if (roomError != null) return BadRequest(new { error = roomError });
 
             // Retry a couple of times in case another receptionist called the
             // same patient a moment earlier (the guarded update fails for one).
@@ -839,18 +947,57 @@ namespace QuickMend1.Controllers
 
                 var reason = NextReason(next, now);
                 var result = await ChangeStatusAsync(next.QueueNum, d.ToString("yyyy-MM-dd"), new[] { Waiting }, Served,
-                    null, sameDayOnly: false, "already called");
+                    target != null ? $"Called to {target}" : null, sameDayOnly: false, "already called", room: target);
                 if (result is OkObjectResult ok)
-                    return Ok(new { ticket = ok.Value, reason });
+                    return Ok(new { ticket = ok.Value, reason, room = target });
             }
             return Conflict(new { error = "The queue changed while calling. Please press CALL NEXT again." });
         }
 
         // POST /api/queue/call/W-01?date=2026-09-02
         [HttpPost("call/{queueNum}")]
-        public Task<IActionResult> CallPatient(string queueNum, [FromQuery] string? date) =>
-            ChangeStatusAsync(queueNum, date, new[] { Waiting }, Served, null, sameDayOnly: false,
-                "Only patients who are in line (waiting) can be called. Confirm and check in online patients first.");
+        public async Task<IActionResult> CallPatient(string queueNum, [FromQuery] string? date, [FromQuery] string? room)
+        {
+            var target = ResolveRoom(room, out var roomError);
+            if (roomError != null) return BadRequest(new { error = roomError });
+            return await ChangeStatusAsync(queueNum, date, new[] { Waiting }, Served,
+                target != null ? $"Called to {target} (out of order)" : null, sameDayOnly: false,
+                "Only patients who are in line (waiting) can be called. Confirm and check in online patients first.", room: target);
+        }
+
+        // The doctor (or nurse) in a room finished with their patient and is
+        // ready for the next one. The desk sees the room as ready and calls.
+        [HttpPost("rooms/{room}/done")]
+        [AllowAnonymous]
+        public async Task<IActionResult> RoomDone(string room)
+        {
+            if (User.Identity?.IsAuthenticated != true) return Unauthorized();
+            if (!(User.IsInRole("Doctor") || User.IsInRole("Nurse") || User.IsInRole("Admin") || User.IsInRole("Receptionist")))
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "This account cannot update a room." });
+            var name = Rooms.FirstOrDefault(r => string.Equals(r, room, StringComparison.OrdinalIgnoreCase));
+            if (name == null) return NotFound(new { error = "That room does not exist." });
+
+            var now = DateTime.Now;
+            var row = await _db.ConsultRooms.FirstOrDefaultAsync(r => r.Name == name);
+            if (row == null) { row = new ConsultRoom { Name = name }; _db.ConsultRooms.Add(row); }
+            if (row.IsReady) return Ok(new { success = true, alreadyReady = true });
+
+            if (row.CurrentTicketId is int id)
+            {
+                var t = await _db.QueueTickets.FirstOrDefaultAsync(x => x.Id == id);
+                if (t != null && t.Status == Served && t.ConsultDoneAt == null)
+                {
+                    t.ConsultDoneAt = now;
+                    _db.QueueTicketEvents.Add(NewEvent(t, "consult-done", Served, Served, CurrentUser, now, $"Done in {name}"));
+                }
+            }
+            row.IsReady = true;
+            row.ReadySince = now;
+            row.ReadyBy = CurrentUser;
+            row.CurrentTicketId = null;
+            await _db.SaveChangesAsync();
+            return Ok(new { success = true });
+        }
 
         public class ScheduleRequest
         {
@@ -982,6 +1129,8 @@ namespace QuickMend1.Controllers
                 return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
             var t = await _db.QueueTickets.AsNoTracking().FirstOrDefaultAsync(x => x.QueueNum == queueNum && x.ServiceDate == d);
             if (t == null) return NotFound(new { error = "Ticket not found for that date." });
+            if (t.ConsultDoneAt != null)
+                return Conflict(new { error = "This consultation is already finished, so the call cannot be undone." });
             if (t.Status != Served || t.ServedAt == null || t.ServedAt < DateTime.Now - UndoCallWindow)
                 return Conflict(new { error = $"A call can only be undone within {(int)UndoCallWindow.TotalMinutes} minutes." });
             return await ChangeStatusAsync(queueNum, date, new[] { Served }, Waiting,
@@ -992,10 +1141,15 @@ namespace QuickMend1.Controllers
         // The called patient did not come in: record a no-show instead of
         // counting them as served.
         [HttpPost("missed/{queueNum}")]
-        public Task<IActionResult> MarkMissed(string queueNum, [FromQuery] string? date, [FromBody] StatusChangeRequest? req) =>
-            ChangeStatusAsync(queueNum, date, new[] { Served }, NoShow,
+        public async Task<IActionResult> MarkMissed(string queueNum, [FromQuery] string? date, [FromBody] StatusChangeRequest? req)
+        {
+            if (TryParseServiceDate(date, out var md) &&
+                await _db.QueueTickets.AsNoTracking().AnyAsync(t => t.QueueNum == queueNum && t.ServiceDate == md && t.ConsultDoneAt != null))
+                return Conflict(new { error = "The doctor already finished with this patient, so they cannot be marked as missed." });
+            return await ChangeStatusAsync(queueNum, date, new[] { Served }, NoShow,
                 string.IsNullOrWhiteSpace(req?.Reason) ? "Did not come in when called" : req!.Reason, sameDayOnly: true,
                 "Only a patient who was called today can be marked as missed.", clearServedAt: true, action: "missed");
+        }
 
         // The receptionist saw the Senior Citizen / PWD ID or the patient:
         // the priority claim now counts in the call order.
@@ -1058,7 +1212,7 @@ namespace QuickMend1.Controllers
         // Every successful change is also written to queue_ticket_events.
         private async Task<IActionResult> ChangeStatusAsync(string queueNum, string? date, string[] from, string to,
             string? reason, bool sameDayOnly, string conflictMessage, bool onlineOnly = false, TimeSpan? schedule = null,
-            bool setQueuedAt = false, bool clearServedAt = false, string? action = null)
+            bool setQueuedAt = false, bool clearServedAt = false, string? action = null, string? room = null)
         {
             if (!TryParseServiceDate(date, out var d))
                 return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
@@ -1086,6 +1240,7 @@ namespace QuickMend1.Controllers
                     .SetProperty(t => t.ServedAt, t => setServedAt ? now : clearServedAt ? noTime : t.ServedAt)
                     .SetProperty(t => t.ScheduledTime, t => setSchedule ? schedule : t.ScheduledTime)
                     .SetProperty(t => t.QueuedAt, t => setQueuedAt ? now : t.QueuedAt)
+                    .SetProperty(t => t.Room, t => setServedAt ? room : clearServedAt ? null : t.Room)
                     .SetProperty(t => t.StatusUpdatedAt, now)
                     .SetProperty(t => t.StatusUpdatedBy, by)
                     .SetProperty(t => t.StatusNote, note));
@@ -1102,6 +1257,8 @@ namespace QuickMend1.Controllers
             };
             _db.QueueTicketEvents.Add(NewEvent(ticket, actionName, ticket.Status, to, by, now, note));
             await _db.SaveChangesAsync();
+            if (setServedAt && room != null) await OccupyRoomAsync(room, ticket, now);
+            if (clearServedAt) await FreeRoomOfAsync(ticket.Id, by, now);
 
             var updated = await _db.QueueTickets.AsNoTracking().FirstAsync(t => t.Id == ticket.Id);
             return Ok(updated);
