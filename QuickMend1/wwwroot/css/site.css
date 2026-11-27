@@ -1755,6 +1755,28 @@ input[type="radio"] {
 .queue-toolbar-label { font-weight: bold; color: #1e4d92; font-size: 0.9rem; margin: 0; }
 .queue-date-input { padding: 6px 12px; border: 1px solid #1e4d92; border-radius: 4px; color: #333; }
 .queue-role-note { color: #64748b; font-size: 0.85rem; }
+.queue-nav-pending-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-left: auto; padding: 0 6px; border-radius: 999px; background: #c62828; color: #fff; font-size: 0.72rem; font-weight: 800; line-height: 1; }
+.appointment-overview { padding: 16px; margin-bottom: 16px; background: #fff; border: 1px solid #dbe5f0; border-radius: 8px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04); }
+.appointment-overview-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+.appointment-overview-header h2 { margin: 0 0 4px; color: #1e4d92; font-size: 1.05rem; }
+.appointment-overview-header p { margin: 0; color: #64748b; font-size: 0.85rem; }
+.appointment-overview-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
+.appointment-range-button { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; color: #1e4d92; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
+.appointment-range-button:hover { border-color: #1e4d92; background: #f1f5f9; }
+.appointment-range-button:focus-visible { outline: 3px solid #90caf9; outline-offset: 2px; }
+.appointment-overview-range { flex: 0 0 auto; padding: 5px 9px; border-radius: 999px; background: #eef4fb; color: #1e4d92; font-size: 0.8rem; font-weight: 700; }
+.appointment-overview-status { min-height: 1.25em; margin: 8px 0 10px; color: #475569; font-size: 0.85rem; font-weight: 600; }
+.appointment-days { display: grid; grid-auto-columns: minmax(145px, 1fr); grid-auto-flow: column; gap: 10px; overflow-x: auto; padding: 2px 2px 8px; }
+.appointment-day-card { display: flex; min-height: 116px; flex-direction: column; align-items: flex-start; gap: 5px; padding: 11px; border: 1px solid #dbe5f0; border-radius: 7px; background: #f8fafc; color: #334155; text-align: left; cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+.appointment-day-card:hover { border-color: #1e4d92; transform: translateY(-1px); }
+.appointment-day-card:focus-visible { outline: 3px solid #90caf9; outline-offset: 2px; }
+.appointment-day-card.selected { border: 2px solid #1e4d92; background: #eef4fb; }
+.appointment-day-card.has-pending { border-color: #d97706; background: #fffbeb; }
+.appointment-day-card.has-pending.selected { border-color: #1e4d92; }
+.appointment-day-name { color: #64748b; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; }
+.appointment-day-date { color: #1e293b; font-size: 1rem; }
+.appointment-pending-count { color: #9a3412; font-size: 0.83rem; font-weight: 800; }
+.appointment-booked-count { color: #475569; font-size: 0.75rem; }
 .queue-search-card { padding: 12px 15px; margin-bottom: 16px; }
 .queue-search-form { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .queue-search-form input[type="search"] { flex: 1 1 280px; min-width: 0; }
@@ -1770,6 +1792,7 @@ input[type="radio"] {
 .queue-lane-closed { background-color: #546e7a; }
 .queue-lane-meta { color: #e3f2fd; font-size: 0.85rem; }
 .queue-lane-meta strong { color: #fff; }
+.online-reason { max-width: 260px; white-space: normal; overflow-wrap: anywhere; color: #475569; }
 .queue-empty { text-align: center; padding: 20px; color: #94a3b8; font-style: italic; }
 .q-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .q-btn { padding: 6px 10px; font-size: 0.78rem; min-height: 32px; border-radius: 4px; cursor: pointer; }
@@ -1811,6 +1834,12 @@ input[type="radio"] {
 .schedule-queue-note { margin: 8px 0 0; color: #64748b; font-size: 0.78rem; }
 .schedule-error { color: #c0392b; font-weight: bold; min-height: 1.2em; margin: 8px 0 0; }
 .schedule-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+@media (max-width: 640px) {
+    .appointment-overview { padding: 12px; }
+    .appointment-overview-header { flex-direction: column; }
+    .appointment-days { grid-auto-columns: minmax(138px, 72vw); }
+}
 
 /* ---- Public display: one column per lane ---- */
 .monitor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; min-height: 78vh; }

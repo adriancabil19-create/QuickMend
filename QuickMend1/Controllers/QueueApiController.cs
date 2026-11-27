@@ -350,6 +350,47 @@ namespace QuickMend1.Controllers
             });
         }
 
+        // A seven-day date overview for staff monitoring online requests.
+        // It returns counts only; patient details remain in the selected day's queue.
+        [HttpGet("appointments/summary")]
+        public async Task<IActionResult> GetAppointmentSummary([FromQuery] string? from, [FromQuery] int days = 7)
+        {
+            if (!TryParseServiceDate(from, out var startDate))
+                return BadRequest(new { error = "Start date must use the yyyy-MM-dd format." });
+            if (days is < 1 or > 31)
+                return BadRequest(new { error = "Days must be between 1 and 31." });
+
+            var endDate = startDate.Date.AddDays(days);
+            var pendingTotal = await _db.QueueTickets.AsNoTracking()
+                .CountAsync(t => t.TicketType == "Online" && t.Status == Pending);
+            var summary = await _db.QueueTickets.AsNoTracking()
+                .Where(t => t.TicketType == "Online" &&
+                            t.ServiceDate >= startDate.Date && t.ServiceDate < endDate &&
+                            (t.Status == Pending || t.Status == Confirmed || t.Status == Waiting))
+                .GroupBy(t => t.ServiceDate)
+                .Select(group => new
+                {
+                    date = group.Key,
+                    pending = group.Count(t => t.Status == Pending),
+                    scheduled = group.Count(t => t.Status == Confirmed),
+                    checkedIn = group.Count(t => t.Status == Waiting)
+                })
+                .OrderBy(day => day.date)
+                .ToListAsync();
+
+            return Ok(new
+            {
+                pendingTotal,
+                days = summary.Select(day => new
+                {
+                    date = day.date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    day.pending,
+                    day.scheduled,
+                    day.checkedIn
+                })
+            });
+        }
+
         // Contact number and reason for visit typed at registration live on
         // the patient's registration record; staff need them to call the
         // patient (e.g. to agree on an online appointment time).
@@ -634,8 +675,35 @@ namespace QuickMend1.Controllers
         {
             if (!TryParseTime(req?.Time, out var time))
                 return BadRequest(new { error = "Set the appointment time (for example 09:30) before confirming." });
-            return await ChangeStatusAsync(queueNum, date, new[] { Pending }, Confirmed, req?.Note, sameDayOnly: false,
-                "Only online requests awaiting confirmation can be confirmed.", onlineOnly: true, schedule: time);
+            if (!TryParseServiceDate(date, out var serviceDate))
+                return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
+
+            var now = DateTime.Now;
+            var by = Trunc(User.Identity?.Name, 50);
+            var note = Trunc(req?.Note, 255);
+            var changed = await _db.QueueTickets
+                .Where(t => t.QueueNum == queueNum && t.ServiceDate == serviceDate &&
+                            t.TicketType == "Online" && t.Status == Pending)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(t => t.Status, Confirmed)
+                    .SetProperty(t => t.ScheduledTime, time)
+                    .SetProperty(t => t.StatusUpdatedAt, now)
+                    .SetProperty(t => t.StatusUpdatedBy, by)
+                    .SetProperty(t => t.StatusNote, note));
+
+            if (changed == 0)
+            {
+                var existing = await _db.QueueTickets.AsNoTracking()
+                    .Where(t => t.QueueNum == queueNum && t.ServiceDate == serviceDate)
+                    .Select(t => new { t.TicketType })
+                    .FirstOrDefaultAsync();
+                if (existing == null) return NotFound(new { error = "Ticket not found for that date." });
+                if (existing.TicketType != "Online")
+                    return Conflict(new { error = "This action is only for online registrations." });
+                return Conflict(new { error = "Only online requests awaiting confirmation can be confirmed." });
+            }
+
+            return Ok(new { success = true });
         }
 
         // Change the appointment time of a confirmed (or checked-in) online

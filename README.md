@@ -79,6 +79,10 @@ Every change stores who made it, when, and the reason.
 
 The receptionist sees each patient's contact number and reason for visit,
 the times already given out that day, and can **Change time** later.
+The Queue List also shows appointment dates in seven-day groups, with pending,
+scheduled, and checked-in counts. The pending badge includes requests on other
+dates; use the date arrows or select a date to review those requests and their
+reasons in the online lane.
 
 Walk-ins are first come, first served (Senior Citizen / PWD / Pregnant first);
 their ticket shows how many patients are ahead.

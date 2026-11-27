@@ -289,6 +289,7 @@
                     <a href="javascript:void(0)" class="menu-item" id="nav-queue" onclick="switchTab('queue')">
                         <span class="menu-icon">🚶</span>
                         <span class="menu-text">Queue List</span>
+                        <span class="queue-nav-pending-badge" id="queuePendingBadge" style="display:none;" aria-live="polite"></span>
                     </a>
 
                     <a href="javascript:void(0)" class="menu-item" id="nav-summary" onclick="switchTab('summary')">
@@ -353,6 +354,23 @@
                             <span id="queueRoleNote" class="queue-role-note"></span>
                         </div>
 
+                        <section class="appointment-overview" id="appointmentOverview" aria-labelledby="appointmentOverviewTitle" style="display:none;">
+                            <div class="appointment-overview-header">
+                                <div>
+                                    <h2 id="appointmentOverviewTitle">Online appointment schedule</h2>
+                                    <p>Review requests by visit date. Select a day to open its queue and see each patient's reason.</p>
+                                </div>
+                            </div>
+                            <div class="appointment-overview-nav">
+                                <button type="button" class="appointment-range-button" onclick="shiftAppointmentOverview(-7)">← Previous 7 days</button>
+                                <button type="button" class="appointment-range-button" onclick="showAppointmentOverviewToday()">Today</button>
+                                <strong id="appointmentOverviewRange" class="appointment-overview-range">Next 7 days</strong>
+                                <button type="button" class="appointment-range-button" onclick="shiftAppointmentOverview(7)">Next 7 days →</button>
+                            </div>
+                            <p id="appointmentOverviewStatus" class="appointment-overview-status" role="status" aria-live="polite"></p>
+                            <div id="appointmentDays" class="appointment-days"></div>
+                        </section>
+
                         <!-- One button for both lanes: fills the gap when an online patient is late. -->
                         <div class="records-card call-next-card" id="callNextCard">
                             <button type="button" class="btn q-btn q-btn-primary call-next-btn" onclick="callNextPatient()">CALL NEXT PATIENT</button>
@@ -414,7 +432,7 @@
                                 </div>
                             </div>
 
-                            <div class="records-card queue-lane">
+                            <div class="records-card queue-lane" id="queueOnlineLane">
                                 <div class="records-header queue-lane-header queue-lane-online">
                                     <h3>Online Lane</h3>
                                     <span class="queue-lane-meta">Now serving: <strong id="laneOnlineServing">--</strong> &middot; <span id="laneOnlineCount">0</span> checked in &middot; <span id="laneOnlineBooked">0</span> booked &middot; <span id="laneOnlineToConfirm">0</span> to confirm</span>
@@ -426,13 +444,14 @@
                                                 <th>QUEUE NO.</th>
                                                 <th>PATIENT NAME</th>
                                                 <th>TYPE OF PATIENT</th>
+                                                <th>REASON FOR VISIT</th>
                                                 <th>APPOINTMENT</th>
                                                 <th>STATUS</th>
                                                 <th>ACTION</th>
                                             </tr>
                                         </thead>
                                         <tbody id="onlineTableBody">
-                                            <tr><td colspan="6" class="queue-empty">No online patients.</td></tr>
+                                            <tr><td colspan="7" class="queue-empty">No online patients.</td></tr>
                                         </tbody>
                                     </table>
                                 </div>

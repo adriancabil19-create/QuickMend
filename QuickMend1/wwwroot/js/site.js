@@ -66,6 +66,7 @@ function getTodayString() {
 }
 
 let currentViewingDate = getTodayString();
+let appointmentOverviewStartDate = getTodayString();
 
 function persistData() {
     localStorage.setItem('quickmend_data_by_date', JSON.stringify(patientFormDataByDate));
@@ -633,12 +634,13 @@ function renderWalkInRows(tbody, list) {
 }
 
 function renderOnlineRows(tbody, list) {
-    if (list.length === 0) return emptyRow(tbody, 6, 'No online patients.');
+    if (list.length === 0) return emptyRow(tbody, 7, 'No online patients.');
     tbody.innerHTML = list.map(p => `
         <tr>
             <td><strong>${escapeHtml(p.queueNum)}</strong></td>
             <td>${patientCell(p)}</td>
             <td>${categoryCell(p)}</td>
+            <td class="online-reason">${escapeHtml(p.reasonForVisit || 'Not provided')}</td>
             <td>${appointmentCell(p)}</td>
             <td>${statusLabel(p)}</td>
             <td>${queueActions(p)}</td>
@@ -670,6 +672,8 @@ function applyQueueRoleUI() {
     if (searchCard) searchCard.style.display = canControlQueue() ? '' : 'none';
     const callNextCard = document.getElementById('callNextCard');
     if (callNextCard) callNextCard.style.display = canControlQueue() ? '' : 'none';
+    const appointmentOverview = document.getElementById('appointmentOverview');
+    if (appointmentOverview) appointmentOverview.style.display = canControlQueue() ? '' : 'none';
     setText('queueRoleNote', currentUser && !canControlQueue()
         ? 'View only - the receptionist calls and updates patients.' : '');
 }
@@ -692,6 +696,120 @@ function renderMonitor(data, stats) {
         setText('laneWalkInServing', stats.walkIn ? stats.walkIn.nowServing : '--');
         setText('laneOnlineServing', stats.online ? stats.online.nowServing : '--');
     }
+}
+
+let appointmentOverviewLastRefresh = 0;
+let appointmentOverviewRequest = null;
+
+function renderAppointmentDays(summary) {
+    const daysElement = document.getElementById('appointmentDays');
+    if (!daysElement) return;
+
+    const byDate = new Map(summary.map(day => [day.date, day]));
+    const today = getTodayString();
+    const rangeStart = new Date(`${appointmentOverviewStartDate}T00:00:00`);
+    const rangeEnd = new Date(rangeStart);
+    rangeEnd.setDate(rangeEnd.getDate() + 6);
+    const rangeLabel = `${rangeStart.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${rangeEnd.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    setText('appointmentOverviewRange', rangeLabel);
+    const days = Array.from({ length: 7 }, (_, index) => {
+        const date = new Date(`${appointmentOverviewStartDate}T00:00:00`);
+        date.setDate(date.getDate() + index);
+        const dateValue = toDateString(date);
+        const day = byDate.get(dateValue) || { pending: 0, scheduled: 0, checkedIn: 0 };
+        const weekday = date.toLocaleDateString(undefined, { weekday: 'short' });
+        const monthAndDay = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        const pending = Number(day.pending) || 0;
+        const scheduled = Number(day.scheduled) || 0;
+        const checkedIn = Number(day.checkedIn) || 0;
+        const selected = currentViewingDate === dateValue;
+        const requestLabel = pending === 1 ? '1 needs review' : `${pending} need review`;
+        const visitLabel = `${scheduled} scheduled · ${checkedIn} checked in`;
+
+        return `<button type="button" class="appointment-day-card${selected ? ' selected' : ''}${pending ? ' has-pending' : ''}"
+                    data-appointment-date="${dateValue}" aria-pressed="${selected}"
+                    aria-label="${dateValue === today ? 'Today' : weekday} ${monthAndDay}: ${requestLabel}, ${visitLabel}">
+                    <span class="appointment-day-name">${dateValue === today ? 'Today' : escapeHtml(weekday)}</span>
+                    <strong class="appointment-day-date">${escapeHtml(monthAndDay)}</strong>
+                    <span class="appointment-pending-count">${escapeHtml(requestLabel)}</span>
+                    <span class="appointment-booked-count">${escapeHtml(visitLabel)}</span>
+                </button>`;
+    });
+    daysElement.innerHTML = days.join('');
+
+    if (!daysElement.dataset.clickBound) {
+        daysElement.addEventListener('click', event => {
+            const button = event.target.closest('[data-appointment-date]');
+            if (!button || !daysElement.contains(button)) return;
+            changeDashboardDate(button.dataset.appointmentDate);
+            const onlineLane = document.getElementById('queueOnlineLane');
+            if (onlineLane) onlineLane.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        daysElement.dataset.clickBound = 'true';
+    }
+}
+
+async function updateAppointmentOverview() {
+    if (!canControlQueue()) {
+        const badge = document.getElementById('queuePendingBadge');
+        if (badge) badge.style.display = 'none';
+        return;
+    }
+    if (appointmentOverviewRequest) {
+        await appointmentOverviewRequest;
+        if (Date.now() - appointmentOverviewLastRefresh < 30000) return;
+    }
+    if (Date.now() - appointmentOverviewLastRefresh < 30000) return;
+
+    appointmentOverviewLastRefresh = Date.now();
+    appointmentOverviewRequest = (async () => {
+        try {
+            const res = await fetch(`${QUEUE_API}/appointments/summary?from=${appointmentOverviewStartDate}&days=7`);
+            if (!res.ok) throw new Error('Failed to load appointment date summary.');
+            const result = await res.json();
+            const summary = result.days || [];
+            renderAppointmentDays(summary);
+
+            const rangePending = summary.reduce((total, day) => total + (Number(day.pending) || 0), 0);
+            const pendingTotal = Number(result.pendingTotal) || 0;
+            const badge = document.getElementById('queuePendingBadge');
+            if (badge) {
+                badge.textContent = pendingTotal > 99 ? '99+' : String(pendingTotal);
+                badge.style.display = pendingTotal ? 'inline-flex' : 'none';
+                badge.setAttribute('aria-label', `${pendingTotal} online requests need review`);
+            }
+            const outsideRange = Math.max(0, pendingTotal - rangePending);
+            const rangeMessage = rangePending
+                ? `${rangePending} online request${rangePending === 1 ? '' : 's'} need review in these dates.`
+                : 'No online requests are waiting for review in these dates.';
+            setText('appointmentOverviewStatus', outsideRange
+                ? `${rangeMessage} ${outsideRange} more pending request${outsideRange === 1 ? '' : 's'} exist on other dates; use the arrows to find them.`
+                : rangeMessage);
+        } catch (err) {
+            console.error(err);
+            setText('appointmentOverviewStatus', 'Could not refresh appointment counts for this date range. Please check the connection and try again.');
+        }
+    })();
+
+    try {
+        await appointmentOverviewRequest;
+    } finally {
+        appointmentOverviewRequest = null;
+    }
+}
+
+function shiftAppointmentOverview(days) {
+    const start = new Date(`${appointmentOverviewStartDate}T00:00:00`);
+    start.setDate(start.getDate() + days);
+    appointmentOverviewStartDate = toDateString(start);
+    appointmentOverviewLastRefresh = 0;
+    updateAppointmentOverview();
+}
+
+function showAppointmentOverviewToday() {
+    appointmentOverviewStartDate = getTodayString();
+    appointmentOverviewLastRefresh = 0;
+    updateAppointmentOverview();
 }
 
 // MYSQL INTEGRATION: pulls the current queue straight from the database,
@@ -723,8 +841,9 @@ async function updateQueueUI() {
     } catch (err) {
         console.error(err);
         walkInBody.innerHTML = `<tr><td colspan="6" class="queue-empty" style="color:#c0392b;">Could not reach the server.</td></tr>`;
-        onlineBody.innerHTML = "";
+        onlineBody.innerHTML = `<tr><td colspan="7" class="queue-empty" style="color:#c0392b;">Could not reach the server.</td></tr>`;
     }
+    updateAppointmentOverview();
 }
 
 const QUEUE_ACTION_TEXT = {
@@ -869,6 +988,10 @@ async function saveSchedule(e) {
     if (clash && !confirm(`Another patient already has ${formatTime(time)}. Book this patient at the same time anyway?`)) return;
 
     const { mode, queueNum, date } = scheduleTarget;
+    const saveButton = document.getElementById('scheduleSave');
+    if (saveButton.disabled) return;
+    saveButton.disabled = true;
+    saveButton.innerText = 'SAVING...';
     try {
         const res = await fetch(`${QUEUE_API}/${mode}/${encodeURIComponent(queueNum)}?date=${encodeURIComponent(date)}`, {
             method: 'POST',
@@ -881,10 +1004,12 @@ async function saveSchedule(e) {
         console.error(err);
         setText('scheduleError', 'Could not reach the server - nothing was saved.');
         return;
+    } finally {
+        saveButton.disabled = false;
+        saveButton.innerText = mode === 'confirm' ? 'CONFIRM APPOINTMENT' : 'SAVE NEW TIME';
     }
     closeScheduleDialog();
-    await updateQueueUI();
-    await updateDashboardStats();
+    await Promise.all([updateQueueUI(), updateDashboardStats()]);
     if (lastQueueSearch) await runQueueSearch(lastQueueSearch);
 }
 
@@ -1162,6 +1287,14 @@ document.getElementById('onlineRegistrationForm').addEventListener('submit', asy
 function changeDashboardDate(newDate) {
     if (!newDate) newDate = getTodayString(); // date box was cleared -> go back to today
     currentViewingDate = newDate;
+    const rangeStart = new Date(`${appointmentOverviewStartDate}T00:00:00`);
+    const rangeEnd = new Date(rangeStart);
+    rangeEnd.setDate(rangeEnd.getDate() + 7);
+    const selected = new Date(`${newDate}T00:00:00`);
+    if (selected < rangeStart || selected >= rangeEnd) {
+        appointmentOverviewStartDate = newDate;
+        appointmentOverviewLastRefresh = 0;
+    }
     const filters = ['recordsDateFilter', 'dashboardDateFilter', 'queueDateFilter'];
     filters.forEach(id => {
         const el = document.getElementById(id);
@@ -1170,6 +1303,21 @@ function changeDashboardDate(newDate) {
     updateTableUI();
     updateSummaryTableUI();
     updateQueueUI();
+    renderAppointmentDaysFromCurrentSelection();
+}
+
+function renderAppointmentDaysFromCurrentSelection() {
+    const selectedButton = document.querySelector('.appointment-day-card.selected');
+    if (selectedButton) {
+        selectedButton.classList.remove('selected');
+        selectedButton.setAttribute('aria-pressed', 'false');
+    }
+    const nextButton = Array.from(document.querySelectorAll('.appointment-day-card'))
+        .find(button => button.dataset.appointmentDate === currentViewingDate);
+    if (nextButton) {
+        nextButton.classList.add('selected');
+        nextButton.setAttribute('aria-pressed', 'true');
+    }
 }
 
 // Previous / next day buttons next to the date box.
