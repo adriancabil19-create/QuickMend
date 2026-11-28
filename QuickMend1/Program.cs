@@ -46,7 +46,8 @@ builder.Services.AddRateLimiter(options =>
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 10,
+                // RateLimits:LoginPerMinute (default 10); the tests raise it.
+                PermitLimit = int.TryParse(builder.Configuration["RateLimits:LoginPerMinute"], out var perMinute) && perMinute > 0 ? perMinute : 10,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
                 AutoReplenishment = true
@@ -86,7 +87,9 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
             ? CookieSecurePolicy.SameAsRequest
             : CookieSecurePolicy.Always;
-        options.ExpireTimeSpan = TimeSpan.FromDays(36500);
+        // A sign-in lasts one shift (Auth:SessionHours, default 12), then
+        // the person signs in again. The 15-minute screen lock still applies.
+        options.ExpireTimeSpan = TimeSpan.FromHours(QuickMend1.Controllers.AuthApiController.SessionHours(builder.Configuration));
         options.SlidingExpiration = false;
         options.Events.OnRedirectToLogin = context =>
         {
@@ -234,6 +237,71 @@ using (var scope = app.Services.CreateScope())
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         """);
 
+    // Medicine inventory: same SQL as database/inventory_module.sql.
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `medicines` (
+            `id` INT NOT NULL AUTO_INCREMENT,
+            `name` VARCHAR(100) NOT NULL,
+            `brand` VARCHAR(100) NULL,
+            `form` VARCHAR(30) NOT NULL,
+            `strength` VARCHAR(50) NOT NULL DEFAULT '',
+            `unit` VARCHAR(30) NOT NULL,
+            `reorder_level` INT NOT NULL DEFAULT 0,
+            `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+            `created_at` DATETIME NOT NULL,
+            `created_by` VARCHAR(50) NULL,
+            `updated_at` DATETIME NOT NULL,
+            `updated_by` VARCHAR(50) NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `ux_medicines_name_form_strength` (`name`, `form`, `strength`),
+            CONSTRAINT `ck_medicines_reorder` CHECK (`reorder_level` >= 0)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `medicine_batches` (
+            `id` INT NOT NULL AUTO_INCREMENT,
+            `medicine_id` INT NOT NULL,
+            `lot_no` VARCHAR(50) NOT NULL,
+            `expiry_date` DATE NOT NULL,
+            `source` VARCHAR(100) NULL,
+            `received_date` DATE NOT NULL,
+            `quantity_on_hand` INT NOT NULL DEFAULT 0,
+            `created_at` DATETIME NOT NULL,
+            PRIMARY KEY (`id`),
+            KEY `ix_medicine_batches_medicine_expiry` (`medicine_id`, `expiry_date`),
+            CONSTRAINT `fk_medicine_batches_medicine` FOREIGN KEY (`medicine_id`) REFERENCES `medicines` (`id`),
+            CONSTRAINT `ck_medicine_batches_qty` CHECK (`quantity_on_hand` >= 0)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `inventory_transactions` (
+            `id` BIGINT NOT NULL AUTO_INCREMENT,
+            `medicine_id` INT NOT NULL,
+            `batch_id` INT NOT NULL,
+            `type` VARCHAR(16) NOT NULL,
+            `quantity_change` INT NOT NULL,
+            `balance_after` INT NOT NULL,
+            `reason` VARCHAR(255) NULL,
+            `patient_record_id` INT NULL,
+            `note` VARCHAR(255) NULL,
+            `reverses_id` BIGINT NULL,
+            `request_id` VARCHAR(36) NULL,
+            `at` DATETIME NOT NULL,
+            `by_user` VARCHAR(50) NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `ux_inventory_tx_request` (`request_id`),
+            UNIQUE KEY `ux_inventory_tx_reverses` (`reverses_id`),
+            KEY `ix_inventory_tx_patient` (`patient_record_id`),
+            KEY `ix_inventory_tx_medicine_at` (`medicine_id`, `at`),
+            KEY `ix_inventory_tx_at` (`at`),
+            CONSTRAINT `fk_inventory_tx_medicine` FOREIGN KEY (`medicine_id`) REFERENCES `medicines` (`id`),
+            CONSTRAINT `fk_inventory_tx_batch` FOREIGN KEY (`batch_id`) REFERENCES `medicine_batches` (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
+
     var requiredColumns = new[]
     {
         (Table: "patient_records", Column: "form_data", Definition: "LONGTEXT NULL"),
@@ -343,3 +411,5 @@ app.MapControllerRoute(
     pattern: "{controller=Home}/{action=Index}/{id?}");
 
 app.Run();
+// Lets the integration tests (QuickMend1.Tests) start the app.
+public partial class Program { }

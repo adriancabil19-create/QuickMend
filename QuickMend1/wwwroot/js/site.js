@@ -30,7 +30,7 @@ window.fetch = async function (...args) {
     const dashboardVisible = dashboardEl && dashboardEl.style.display !== 'none';
     if (res.status === 401 && dashboardVisible) {
         currentUser = null;
-        notify("You were signed out (the password may have been changed or the account turned off). Please sign in again.", 'error');
+        notify("You were signed out: your sign-in ended after a shift (12 hours), or the password was changed or the account turned off. Please sign in again.", 'error');
         showAdminLogin();
     }
     return res;
@@ -345,11 +345,11 @@ const ROLE_NAV = {
     // The Live monitor shortcut is for whoever sets up the waiting-room TV.
     Receptionist: ['nav-queue', 'nav-display'],
     // Nurse/Doctor get a read-only view of the queue (the "nurse's panel").
-    Nurse: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-summary'],
-    Doctor: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-summary'],
-    Admin: ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers', 'nav-display']
+    Nurse: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-summary'],
+    Doctor: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-summary'],
+    Admin: ['nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-summary', 'nav-manageusers', 'nav-display']
 };
-const ALL_GATED_NAV = ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers', 'nav-display'];
+const ALL_GATED_NAV = ['nav-mypatients', 'nav-medicines', 'nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers', 'nav-display'];
 
 function applyRoleVisibility(role) {
     const allowed = ROLE_NAV[role] || [];
@@ -721,7 +721,7 @@ function switchTab(tabId) {
         examPrefilledName = '';
     }
     if (tabId !== 'single-record') profileReturnTab = 'records';
-    const sections = ['overview', 'mypatients', 'forms', 'pedia', 'childhealth', 'checkup', 'records', 'single-record', 'queue', 'summary', 'manageusers'];
+    const sections = ['overview', 'mypatients', 'medicines', 'forms', 'pedia', 'childhealth', 'checkup', 'records', 'single-record', 'queue', 'summary', 'manageusers'];
 
     sections.forEach(s => {
         const el = document.getElementById('tab-' + s) || document.getElementById(s + '-section') || document.getElementById(s);
@@ -746,6 +746,13 @@ function switchTab(tabId) {
         title.innerText = "My patients";
         document.getElementById('nav-mypatients').classList.add('active');
         loadMyPatients();
+    } else if (tabId === 'medicines') {
+        document.getElementById('tab-medicines').style.display = 'block';
+        title.innerText = "Medicines";
+        document.getElementById('nav-medicines').classList.add('active');
+        closeMedicine();
+        toggleAddMedicine(false);
+        loadMedicines();
     } else if (tabId === 'overview') {
         document.getElementById('tab-overview').style.display = 'block';
         title.innerText = "Today";
@@ -2705,7 +2712,7 @@ async function viewPatientRecord(id) {
     currentProfileId = rec.id;
     currentProfileUpdatedAt = rec.updatedAt || null;
 
-    const tabs = ['overview', 'mypatients', 'queue', 'records', 'forms', 'pedia', 'childhealth', 'checkup', 'single-record', 'summary', 'manageusers'];
+    const tabs = ['overview', 'mypatients', 'medicines', 'queue', 'records', 'forms', 'pedia', 'childhealth', 'checkup', 'single-record', 'summary', 'manageusers'];
     tabs.forEach(tab => { const el = document.getElementById('tab-' + tab) || document.getElementById(tab + '-section'); if (el) el.style.display = 'none'; });
 
     setProfileTitle(rec);
@@ -2740,6 +2747,7 @@ async function viewPatientRecord(id) {
         }
     });
 
+    loadProfileDispensed(rec.id);
     const back = document.getElementById('profileBackBtn');
     if (back) back.textContent = profileReturnTab === 'mypatients' ? '← Back to my patients' : '← Back to patient records';
     document.getElementById('tab-single-record').style.display = 'block';
@@ -3204,4 +3212,317 @@ function downloadDutyCsv() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ======================================================================
+// MEDICINES (inventory and dispensing)
+// Admin, Nurse and Doctor see stock and dispense to a patient. Admin and
+// Nurse add medicines and receive stock. Only the Admin adjusts, disposes
+// or reverses entries (with a reason). The server enforces all of it and
+// keeps every change in an append-only ledger.
+// ======================================================================
+let invMedicines = [];
+let invCurrent = null;          // the open medicine's detail
+let invPendingPatient = null;   // record id to preselect (from a patient profile)
+
+const INV_TYPE_TEXT = { RECEIVE: 'Received', DISPENSE: 'Dispensed', ADJUST: 'Adjusted', DISPOSE: 'Disposed', REVERSAL: 'Reversal' };
+function invCanManage() { return currentUser && ['Admin', 'Nurse'].includes(currentUser.role); }
+function invIsAdmin() { return currentUser && currentUser.role === 'Admin'; }
+function invNewRequestId() { return (crypto.randomUUID && crypto.randomUUID()) || ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)); }
+function invLabel(m) { return [m.name, m.strength, m.form].filter(Boolean).join(' '); }
+function invDate(d) { return d ? formatLongDate(d) : '-'; }
+
+async function invFetch(url, options) {
+    const res = await fetch(url, options);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'The server could not do that. Try again.');
+    return data;
+}
+function invPost(url, body) {
+    return invFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+}
+
+async function loadMedicines() {
+    const body = document.getElementById('invBody');
+    const add = document.getElementById('invAddBtn');
+    if (add) add.hidden = !invCanManage();
+    const q = document.getElementById('invSearch').value.trim();
+    const inactive = document.getElementById('invShowInactive').checked;
+    try {
+        const data = await invFetch(`/api/inventory/medicines?q=${encodeURIComponent(q)}&includeInactive=${inactive}`);
+        invMedicines = data.medicines;
+        const s = data.summary;
+        document.getElementById('invSummary').innerHTML = `
+            <span class="inv-chip"><strong>${s.medicines}</strong> medicines</span>
+            <span class="inv-chip ${s.outOfStock ? 'is-bad' : ''}"><strong>${s.outOfStock}</strong> out of stock</span>
+            <span class="inv-chip ${s.lowStock ? 'is-warn' : ''}"><strong>${s.lowStock}</strong> low stock</span>
+            <span class="inv-chip ${s.nearExpiry ? 'is-warn' : ''}"><strong>${s.nearExpiry}</strong> expiring within ${data.nearExpiryDays} days</span>
+            <span class="inv-chip ${s.expired ? 'is-bad' : ''}"><strong>${s.expired}</strong> with expired stock to dispose</span>`;
+        const status = m => ({
+            out: '<span class="inv-status is-bad">Out of stock</span>',
+            low: '<span class="inv-status is-warn">Low stock</span>',
+            ok: '<span class="inv-status is-ok">In stock</span>',
+            inactive: '<span class="inv-status">Turned off</span>'
+        })[m.status] + (m.nearExpiryQty ? ` <span class="inv-status is-warn">${m.nearExpiryQty} expiring soon</span>` : '')
+          + (m.expiredOnHand ? ` <span class="inv-status is-bad">${m.expiredOnHand} expired</span>` : '');
+        body.innerHTML = invMedicines.length
+            ? invMedicines.map(m => `
+                <tr>
+                    <td><strong>${escapeHtml(invLabel(m))}</strong>${m.brand ? `<br><span class="mp-muted">${escapeHtml(m.brand)}</span>` : ''}</td>
+                    <td><strong>${m.onHand}</strong> ${escapeHtml(m.unit)}${m.onHand === 1 ? '' : 's'}</td>
+                    <td>${invDate(m.nearestExpiry)}</td>
+                    <td>${m.reorderLevel}</td>
+                    <td>${status(m)}</td>
+                    <td><button type="button" class="user-action-btn reset" onclick="openMedicine(${m.id})">Open</button></td>
+                </tr>`).join('')
+            : `<tr><td colspan="6" class="mp-empty">${q ? 'No medicine matches that search.' : 'No medicines yet. Add the medicines the health center stocks.'}</td></tr>`;
+    } catch (err) {
+        console.error(err);
+        body.innerHTML = `<tr><td colspan="6" class="mp-empty" style="color:var(--danger);">${escapeHtml(err.message)}</td></tr>`;
+    }
+}
+
+let invSearchTimer = null;
+document.addEventListener('DOMContentLoaded', () => {
+    const search = document.getElementById('invSearch');
+    if (search) search.addEventListener('input', () => { clearTimeout(invSearchTimer); invSearchTimer = setTimeout(loadMedicines, 250); });
+    const inactive = document.getElementById('invShowInactive');
+    if (inactive) inactive.addEventListener('change', loadMedicines);
+});
+
+function toggleAddMedicine(show, med) {
+    const form = document.getElementById('invAddForm');
+    form.hidden = !show;
+    if (!show) return;
+    form.reset();
+    document.getElementById('invEditId').value = med ? med.id : '';
+    document.getElementById('invFormTitle').textContent = med ? `Edit ${invLabel(med)}` : 'New medicine';
+    document.getElementById('invActiveWrap').hidden = !med;
+    if (med) {
+        document.getElementById('invName').value = med.name;
+        document.getElementById('invBrand').value = med.brand || '';
+        document.getElementById('invForm').value = med.form;
+        document.getElementById('invStrength').value = med.strength || '';
+        document.getElementById('invUnit').value = med.unit;
+        document.getElementById('invReorder').value = med.reorderLevel;
+        document.getElementById('invActive').checked = med.isActive;
+    }
+    document.getElementById('invListCard').scrollIntoView({ block: 'start' });
+    document.getElementById('invName').focus();
+}
+
+async function saveMedicine(form) {
+    const id = document.getElementById('invEditId').value;
+    const body = {
+        name: document.getElementById('invName').value.trim(),
+        brand: document.getElementById('invBrand').value.trim(),
+        form: document.getElementById('invForm').value.trim(),
+        strength: document.getElementById('invStrength').value.trim(),
+        unit: document.getElementById('invUnit').value.trim(),
+        reorderLevel: parseInt(document.getElementById('invReorder').value, 10) || 0,
+        isActive: id ? document.getElementById('invActive').checked : true
+    };
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try {
+            const saved = await invFetch(id ? `/api/inventory/medicines/${id}` : '/api/inventory/medicines', {
+                method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            notify(`${invLabel(saved)} saved.`, 'success');
+            toggleAddMedicine(false);
+            await loadMedicines();
+            if (id) await openMedicine(saved.id);
+        } catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+function editMedicine() { if (invCurrent) toggleAddMedicine(true, invCurrent.medicine); }
+function closeMedicine() { invCurrent = null; document.getElementById('invDetail').hidden = true; }
+
+async function invLoadPatients() {
+    const select = document.getElementById('invPatient');
+    const keep = invPendingPatient || select.value;
+    try {
+        const records = await invFetch(`/api/records?date=${manilaDay(0)}`);
+        // An older visit opened from a profile is added to the list.
+        if (keep && !records.some(r => String(r.id) === String(keep))) {
+            try { records.unshift(await invFetch(`/api/records/${keep}`)); } catch { /* not found */ }
+        }
+        select.innerHTML = '<option value="">Choose the patient…</option>' + records.map(r =>
+            `<option value="${r.id}">${escapeHtml(r.queueNum || '')} ${escapeHtml([r.lastName, r.firstName].filter(Boolean).join(', '))}${r.serviceDate && String(r.serviceDate).substring(0, 10) !== manilaDay(0) ? ` (${escapeHtml(formatLongDate(r.serviceDate))})` : ''}</option>`).join('');
+        if (keep) select.value = String(keep);
+    } catch (err) {
+        select.innerHTML = '<option value="">Could not load patients</option>';
+    }
+    invPendingPatient = null;
+}
+
+async function openMedicine(id) {
+    const panel = document.getElementById('invDetail');
+    try {
+        invCurrent = await invFetch(`/api/inventory/medicines/${id}`);
+    } catch (err) { notify(err.message, 'error'); return; }
+    const m = invCurrent.medicine;
+    const summary = invMedicines.find(x => x.id === id);
+    document.getElementById('invDetailTitle').textContent = invLabel(m);
+    document.getElementById('invDetailSub').textContent =
+        `${summary ? summary.onHand : '?'} ${m.unit}(s) usable · alert at ${m.reorderLevel}${m.brand ? ' · ' + m.brand : ''}${m.isActive ? '' : ' · turned off'}`;
+    document.getElementById('invEditBtn').hidden = !invCanManage();
+    document.getElementById('invReceiveForm').hidden = !invCanManage() || !m.isActive;
+    document.getElementById('invDispenseForm').hidden = !m.isActive;
+    await invLoadPatients();
+
+    const admin = invIsAdmin();
+    document.getElementById('invBatches').innerHTML = invCurrent.batches.length
+        ? invCurrent.batches.map(b => `
+            <tr class="${b.quantityOnHand === 0 ? 'inv-empty-row' : ''}">
+                <td>${escapeHtml(b.lotNo)}</td>
+                <td>${invDate(b.expiryDate)} ${b.expired ? '<span class="inv-status is-bad">Expired</span>' : b.nearExpiry ? '<span class="inv-status is-warn">Soon</span>' : ''}</td>
+                <td><strong>${b.quantityOnHand}</strong></td>
+                <td>${escapeHtml(b.source || '-')}</td>
+                <td>${invDate(b.receivedDate)}</td>
+                <td>${admin ? `<button type="button" class="user-action-btn reset" onclick="adjustBatch(${b.id}, '${escapeAttr(b.lotNo)}', ${b.quantityOnHand}, false)">Adjust count</button>
+                    ${b.quantityOnHand > 0 ? `<button type="button" class="user-action-btn toggle" onclick="adjustBatch(${b.id}, '${escapeAttr(b.lotNo)}', ${b.quantityOnHand}, true)">Dispose</button>` : ''}` : ''}</td>
+            </tr>`).join('')
+        : '<tr><td colspan="6" class="mp-empty">No stock received yet.</td></tr>';
+
+    document.getElementById('invHistory').innerHTML = invCurrent.transactions.length
+        ? invCurrent.transactions.map(t => `
+            <tr class="${t.reversed ? 'inv-reversed' : ''}">
+                <td>${escapeHtml(formatDutyStamp(t.at))}</td>
+                <td>${escapeHtml(INV_TYPE_TEXT[t.type] || t.type)}${t.reversed ? ' <span class="inv-status">reversed</span>' : ''}</td>
+                <td>${escapeHtml(t.lotNo)}</td>
+                <td class="${t.quantityChange < 0 ? 'inv-neg' : 'inv-pos'}">${t.quantityChange > 0 ? '+' : ''}${t.quantityChange}</td>
+                <td>${t.balanceAfter}</td>
+                <td>${[t.patient ? `${escapeHtml(t.patientTicket || '')} ${escapeHtml(t.patient)}` : '',
+                       t.note ? `<span class="mp-muted">${escapeHtml(t.note)}</span>` : '',
+                       t.reason && t.type !== 'DISPENSE' ? `<span class="mp-muted">${escapeHtml(t.reason)}</span>` : ''].filter(Boolean).join('<br>')}</td>
+                <td>${escapeHtml(t.by || '')}</td>
+                <td>${admin && !t.reversed && t.type !== 'REVERSAL' ? `<button type="button" class="user-action-btn toggle" onclick="reverseEntry(${t.id})">Reverse</button>` : ''}</td>
+            </tr>`).join('')
+        : '<tr><td colspan="8" class="mp-empty">No entries yet.</td></tr>';
+
+    panel.hidden = false;
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function receiveMedicine(form) {
+    if (!invCurrent) return;
+    const m = invCurrent.medicine;
+    const qty = parseInt(document.getElementById('invReceiveQty').value, 10);
+    const body = {
+        lotNo: document.getElementById('invLot').value.trim(),
+        expiryDate: document.getElementById('invExpiry').value,
+        quantity: qty,
+        source: document.getElementById('invSource').value.trim(),
+        requestId: invNewRequestId()
+    };
+    const ok = await askConfirm({
+        title: 'Receive stock?',
+        message: `Add ${qty} ${m.unit}(s) of ${invLabel(m)}, lot ${body.lotNo}, expiring ${formatLongDate(body.expiryDate)}.`,
+        confirmLabel: 'Receive'
+    });
+    if (!ok) return;
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try {
+            await invPost(`/api/inventory/medicines/${m.id}/receive`, body);
+            notify(`Received ${qty} ${m.unit}(s) of ${invLabel(m)}.`, 'success');
+            form.reset();
+            await loadMedicines();
+            await openMedicine(m.id);
+        } catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+async function dispenseMedicine(form) {
+    if (!invCurrent) return;
+    const m = invCurrent.medicine;
+    const select = document.getElementById('invPatient');
+    const qty = parseInt(document.getElementById('invDispenseQty').value, 10);
+    const patientName = select.options[select.selectedIndex] ? select.options[select.selectedIndex].text.trim() : '';
+    const ok = await askConfirm({
+        title: 'Dispense medicine?',
+        message: `Give ${qty} ${m.unit}(s) of ${invLabel(m)} to ${patientName}. This is recorded under your name.`,
+        confirmLabel: 'Dispense'
+    });
+    if (!ok) return;
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try {
+            await invPost(`/api/inventory/medicines/${m.id}/dispense`, {
+                quantity: qty, patientRecordId: parseInt(select.value, 10),
+                note: document.getElementById('invDispenseNote').value.trim(), requestId: invNewRequestId()
+            });
+            notify(`Dispensed ${qty} ${m.unit}(s) of ${invLabel(m)} to ${patientName}.`, 'success');
+            document.getElementById('invDispenseQty').value = '';
+            document.getElementById('invDispenseNote').value = '';
+            await loadMedicines();
+            await openMedicine(m.id);
+        } catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+async function adjustBatch(batchId, lotNo, onHand, dispose) {
+    const m = invCurrent.medicine;
+    const result = await askConfirm({
+        title: dispose ? `Dispose of lot ${lotNo}?` : `Adjust the count of lot ${lotNo}`,
+        message: dispose
+            ? `Removes stock from the inventory (expired, damaged, recalled). ${onHand} on hand now.`
+            : `Use after a physical count. ${onHand} on hand now. Enter the change: for example -2 if 2 are missing, 3 if 3 more were found.`,
+        input: { label: dispose ? `How many ${m.unit}(s) to dispose` : 'Change (+ or -)', type: 'number', value: dispose ? String(onHand) : '', minLength: 1, tooShort: 'Enter a number.' },
+        reasons: dispose ? ['Expired', 'Damaged', 'Recalled'] : ['Physical count', 'Found', 'Missing'],
+        reasonRequired: true,
+        confirmLabel: dispose ? 'Dispose' : 'Save adjustment',
+        danger: dispose
+    });
+    if (!result) return;
+    let change = parseInt(result.value, 10);
+    if (!change) { notify('Enter a number other than 0.', 'error'); return; }
+    if (dispose) change = -Math.abs(change);
+    try {
+        await invPost(`/api/inventory/batches/${batchId}/adjust`, {
+            quantityChange: change, type: dispose ? 'DISPOSE' : 'ADJUST', reason: result.reason, requestId: invNewRequestId()
+        });
+        notify(dispose ? `Disposed of ${-change} from lot ${lotNo}.` : `Lot ${lotNo} adjusted by ${change > 0 ? '+' : ''}${change}.`, 'success');
+        await loadMedicines();
+        await openMedicine(m.id);
+    } catch (err) { notify(err.message, 'error'); }
+}
+
+async function reverseEntry(entryId) {
+    const result = await askConfirm({
+        title: 'Reverse this entry?',
+        message: 'Adds an opposite entry that cancels it. The original stays in the history. Each entry can be reversed once.',
+        reasons: ['Wrong quantity', 'Wrong medicine or lot', 'Wrong patient'],
+        reasonRequired: true,
+        confirmLabel: 'Reverse',
+        danger: true
+    });
+    if (!result) return;
+    try {
+        await invPost(`/api/inventory/transactions/${entryId}/reverse`, { reason: result.reason });
+        notify('Entry reversed.', 'success');
+        await loadMedicines();
+        await openMedicine(invCurrent.medicine.id);
+    } catch (err) { notify(err.message, 'error'); }
+}
+
+// From a patient profile: open Medicines with this patient ready to receive.
+function dispenseForProfile() {
+    if (!currentProfileId) return;
+    invPendingPatient = currentProfileId;
+    switchTab('medicines');
+    notify('Open the medicine to give, then press Dispense. The patient is already chosen.', 'info');
+}
+
+// Profile: what this visit was given.
+async function loadProfileDispensed(recordId) {
+    const box = document.getElementById('profileDispensed');
+    if (!box) return;
+    try {
+        const rows = await invFetch(`/api/inventory/dispensed?patientRecordId=${recordId}`);
+        if (currentProfileId !== recordId) return;
+        const given = rows.filter(r => r.type === 'DISPENSE' && !r.reversed);
+        box.innerHTML = given.length
+            ? '<ul class="inv-given">' + given.map(r => `<li><strong>${-r.quantityChange} ${escapeHtml(r.unit)}(s)</strong> ${escapeHtml([r.medicine, r.strength, r.form].filter(Boolean).join(' '))}${r.note ? ` <span class="mp-muted">· ${escapeHtml(r.note)}</span>` : ''} <span class="mp-muted">· ${escapeHtml(formatDutyStamp(r.at))} by ${escapeHtml(r.by || '')}</span></li>`).join('') + '</ul>'
+            : '<p class="mp-muted" style="margin:0;">No medicine given on this visit.</p>';
+    } catch { box.innerHTML = ''; }
 }

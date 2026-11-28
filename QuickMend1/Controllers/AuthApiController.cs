@@ -34,6 +34,10 @@ namespace QuickMend1.Controllers
             password.Length <= MaxPasswordLength &&
             !password.Any(char.IsControl);
 
+        // How long one sign-in lasts (Auth:SessionHours, 1 to 24, default 12).
+        public static int SessionHours(IConfiguration config) =>
+            int.TryParse(config["Auth:SessionHours"], out var h) && h is >= 1 and <= 24 ? h : 12;
+
         private static string NewStamp() => Guid.NewGuid().ToString("N");
 
         // Verifying against this when the username does not exist makes a
@@ -128,7 +132,7 @@ namespace QuickMend1.Controllers
             await HttpContext.SignInAsync(
                 CookieAuthenticationDefaults.AuthenticationScheme,
                 new ClaimsPrincipal(identity),
-                new AuthenticationProperties { IsPersistent = false, ExpiresUtc = DateTimeOffset.MaxValue });
+                new AuthenticationProperties { IsPersistent = false, ExpiresUtc = DateTimeOffset.UtcNow.AddHours(SessionHours(_config)) });
 
             return Ok(new { username = user.Username, role = user.Role, fullName = user.FullName ?? user.Username });
         }

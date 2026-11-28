@@ -15,6 +15,9 @@ namespace QuickMend1.Data
         public DbSet<ConsultRoom> ConsultRooms => Set<ConsultRoom>();
         public DbSet<PatientRecordAudit> PatientRecordAudits => Set<PatientRecordAudit>();
         public DbSet<StaffDutyLog> StaffDutyLogs => Set<StaffDutyLog>();
+        public DbSet<Medicine> Medicines => Set<Medicine>();
+        public DbSet<MedicineBatch> MedicineBatches => Set<MedicineBatch>();
+        public DbSet<InventoryTransaction> InventoryTransactions => Set<InventoryTransaction>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -73,6 +76,66 @@ namespace QuickMend1.Data
                 e.Property(x => x.By).HasColumnName("by_user").HasMaxLength(50);
                 e.Property(x => x.At).HasColumnName("at");
                 e.HasIndex(x => x.TicketId);
+            });
+
+            // Medicine inventory (same definitions as database/inventory_module.sql).
+            modelBuilder.Entity<Medicine>(e =>
+            {
+                e.ToTable("medicines", t => t.HasCheckConstraint("ck_medicines_reorder", "`reorder_level` >= 0"));
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.Name).HasColumnName("name").HasMaxLength(100);
+                e.Property(x => x.Brand).HasColumnName("brand").HasMaxLength(100);
+                e.Property(x => x.Form).HasColumnName("form").HasMaxLength(30);
+                e.Property(x => x.Strength).HasColumnName("strength").HasMaxLength(50);
+                e.Property(x => x.Unit).HasColumnName("unit").HasMaxLength(30);
+                e.Property(x => x.ReorderLevel).HasColumnName("reorder_level");
+                e.Property(x => x.IsActive).HasColumnName("is_active");
+                e.Property(x => x.CreatedAt).HasColumnName("created_at");
+                e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(50);
+                e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+                e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(50);
+                e.HasIndex(x => new { x.Name, x.Form, x.Strength }).IsUnique().HasDatabaseName("ux_medicines_name_form_strength");
+            });
+            modelBuilder.Entity<MedicineBatch>(e =>
+            {
+                e.ToTable("medicine_batches", t => t.HasCheckConstraint("ck_medicine_batches_qty", "`quantity_on_hand` >= 0"));
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.MedicineId).HasColumnName("medicine_id");
+                e.Property(x => x.LotNo).HasColumnName("lot_no").HasMaxLength(50);
+                e.Property(x => x.ExpiryDate).HasColumnName("expiry_date").HasColumnType("date");
+                e.Property(x => x.Source).HasColumnName("source").HasMaxLength(100);
+                e.Property(x => x.ReceivedDate).HasColumnName("received_date").HasColumnType("date");
+                e.Property(x => x.QuantityOnHand).HasColumnName("quantity_on_hand");
+                e.Property(x => x.CreatedAt).HasColumnName("created_at");
+                e.HasOne<Medicine>().WithMany().HasForeignKey(x => x.MedicineId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_medicine_batches_medicine");
+                e.HasIndex(x => new { x.MedicineId, x.ExpiryDate }).HasDatabaseName("ix_medicine_batches_medicine_expiry");
+            });
+            modelBuilder.Entity<InventoryTransaction>(e =>
+            {
+                e.ToTable("inventory_transactions");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.MedicineId).HasColumnName("medicine_id");
+                e.Property(x => x.BatchId).HasColumnName("batch_id");
+                e.Property(x => x.Type).HasColumnName("type").HasMaxLength(16);
+                e.Property(x => x.QuantityChange).HasColumnName("quantity_change");
+                e.Property(x => x.BalanceAfter).HasColumnName("balance_after");
+                e.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(255);
+                e.Property(x => x.PatientRecordId).HasColumnName("patient_record_id");
+                e.Property(x => x.Note).HasColumnName("note").HasMaxLength(255);
+                e.Property(x => x.ReversesId).HasColumnName("reverses_id");
+                e.Property(x => x.RequestId).HasColumnName("request_id").HasMaxLength(36);
+                e.Property(x => x.At).HasColumnName("at");
+                e.Property(x => x.By).HasColumnName("by_user").HasMaxLength(50);
+                e.HasOne<Medicine>().WithMany().HasForeignKey(x => x.MedicineId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_inventory_tx_medicine");
+                e.HasOne<MedicineBatch>().WithMany().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_inventory_tx_batch");
+                e.HasIndex(x => x.RequestId).IsUnique().HasDatabaseName("ux_inventory_tx_request");
+                e.HasIndex(x => x.ReversesId).IsUnique().HasDatabaseName("ux_inventory_tx_reverses");
+                e.HasIndex(x => x.PatientRecordId).HasDatabaseName("ix_inventory_tx_patient");
+                e.HasIndex(x => new { x.MedicineId, x.At }).HasDatabaseName("ix_inventory_tx_medicine_at");
+                e.HasIndex(x => x.At).HasDatabaseName("ix_inventory_tx_at");
             });
 
             modelBuilder.Entity<StaffDutyLog>(e =>

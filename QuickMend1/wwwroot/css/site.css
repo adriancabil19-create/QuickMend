@@ -2532,3 +2532,37 @@ td .mp-progress { margin: 0; }
 .duty-total { padding: 6px 12px; border-radius: var(--radius-sm); background: var(--accent-tint); color: var(--ink-2); font-size: 0.9rem; }
 .duty-total strong { color: var(--accent); }
 .duty-in { font-style: normal; font-weight: 700; color: var(--success); }
+
+/* --- Medicines (inventory) --- */
+.inv-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.inv-chip { padding: 8px 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); font-size: 0.92rem; }
+.inv-chip strong { font-size: 1.1rem; color: var(--ink); margin-right: 2px; }
+.inv-chip.is-warn { background: var(--warn-tint); border-color: var(--warn-line); }
+.inv-chip.is-warn strong { color: var(--warn-ink); }
+.inv-chip.is-bad { background: var(--danger-tint); border-color: var(--danger); }
+.inv-chip.is-bad strong { color: var(--danger); }
+.inv-card { padding: 20px; }
+.inv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.inv-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.inv-search { margin: 0; width: 260px; max-width: 100%; }
+.inv-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; color: var(--ink-2); }
+.btn.inv-btn { width: auto; margin: 0; padding: 0 18px; min-height: 44px; font-size: 0.95rem; }
+.inv-form { padding: 16px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--canvas); }
+.inv-form .form-input { margin: 0; width: 100%; }
+.inv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-bottom: 10px; }
+.inv-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 10px; }
+.inv-forms { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.inv-forms .inv-form { margin-bottom: 0; }
+.inv-move .btn { margin-top: 6px; }
+.inv-sub { margin-top: 22px; }
+.inv-status { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--sunken); color: var(--ink-3); font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
+.inv-status.is-ok { background: var(--success-tint); color: var(--success); }
+.inv-status.is-warn { background: var(--warn-tint); color: var(--warn-ink); }
+.inv-status.is-bad { background: var(--danger-tint); color: var(--danger); }
+.inv-neg { color: var(--danger); font-weight: 700; }
+.inv-pos { color: var(--success); font-weight: 700; }
+.inv-empty-row td, .inv-reversed td { color: var(--ink-3); }
+.inv-reversed td:nth-child(4) { text-decoration: line-through; }
+.inv-given { margin: 0; padding-left: 18px; }
+.inv-given li { margin: 4px 0; }
+@media (max-width: 760px) { .inv-grid-2 { grid-template-columns: 1fr; } }

@@ -254,6 +254,11 @@
                         <span class="menu-text">Patient records</span>
                     </button>
 
+                    <button type="button" class="menu-item" id="nav-medicines" onclick="switchTab('medicines')" style="display:none;">
+                        <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="7" rx="3.5" transform="rotate(-35 12 12.5)"/><path d="M9.4 8.6l4.2 6.3"/></svg></span>
+                        <span class="menu-text">Medicines</span>
+                    </button>
+
                     <button type="button" class="menu-item" id="nav-queue" onclick="switchTab('queue')">
                         <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="7" r="2.5"/><path d="M3 20v-2a4 4 0 0 1 8 0v2M13 20v-2a4 4 0 0 1 8 0v2"/></svg></span>
                         <span class="menu-text">Queue</span>
@@ -352,6 +357,126 @@
                                     <tbody id="mpSeenBody">
                                         <tr><td colspan="7" class="mp-empty">Loading…</td></tr>
                                     </tbody>
+                                </table>
+                            </div>
+                        </section>
+                    </div>
+
+                    <!-- Medicine inventory and dispensing (Admin, Nurse, Doctor). -->
+                    <div id="tab-medicines" style="display: none; padding: 20px;">
+                        <div class="inv-summary" id="invSummary" aria-live="polite"></div>
+
+                        <section class="records-card inv-card" id="invListCard" aria-labelledby="invListTitle">
+                            <div class="inv-head">
+                                <h2 id="invListTitle" class="mp-section-title">Medicines</h2>
+                                <div class="inv-tools">
+                                    <label class="visually-hidden" for="invSearch">Search medicines</label>
+                                    <input type="search" id="invSearch" class="form-input inv-search" placeholder="Search name or brand" maxlength="100">
+                                    <label class="inv-check"><input type="checkbox" id="invShowInactive"> Show turned-off</label>
+                                    <button type="button" class="btn btn-primary inv-btn" id="invAddBtn" onclick="toggleAddMedicine(true)">Add medicine</button>
+                                </div>
+                            </div>
+
+                            <form id="invAddForm" class="inv-form" hidden onsubmit="event.preventDefault(); saveMedicine(this);">
+                                <h3 class="mp-sub" id="invFormTitle">New medicine</h3>
+                                <input type="hidden" id="invEditId">
+                                <div class="inv-grid">
+                                    <div><label class="field-label" for="invName">Generic name</label>
+                                        <input id="invName" class="form-input" maxlength="100" required placeholder="Paracetamol"></div>
+                                    <div><label class="field-label" for="invBrand">Brand (optional)</label>
+                                        <input id="invBrand" class="form-input" maxlength="100"></div>
+                                    <div><label class="field-label" for="invForm">Form</label>
+                                        <input id="invForm" class="form-input" maxlength="30" required list="invFormList" placeholder="tablet">
+                                        <datalist id="invFormList"><option value="tablet"></option><option value="capsule"></option><option value="syrup"></option><option value="suspension"></option><option value="drops"></option><option value="sachet"></option><option value="ointment"></option><option value="cream"></option><option value="injection"></option><option value="inhaler"></option></datalist></div>
+                                    <div><label class="field-label" for="invStrength">Strength (optional)</label>
+                                        <input id="invStrength" class="form-input" maxlength="50" placeholder="500 mg"></div>
+                                    <div><label class="field-label" for="invUnit">Counted in</label>
+                                        <input id="invUnit" class="form-input" maxlength="30" required list="invUnitList" placeholder="tablet">
+                                        <datalist id="invUnitList"><option value="tablet"></option><option value="capsule"></option><option value="bottle"></option><option value="sachet"></option><option value="tube"></option><option value="vial"></option><option value="piece"></option></datalist></div>
+                                    <div><label class="field-label" for="invReorder">Low-stock alert at</label>
+                                        <input id="invReorder" class="form-input" type="number" min="0" max="1000000" step="1" value="0" required></div>
+                                </div>
+                                <label class="inv-check" id="invActiveWrap" hidden><input type="checkbox" id="invActive" checked> In use (turn off to hide it from the list)</label>
+                                <div class="mp-actions">
+                                    <button type="submit" class="btn btn-primary inv-btn">Save medicine</button>
+                                    <button type="button" class="btn outline-btn inv-btn" onclick="toggleAddMedicine(false)">Cancel</button>
+                                </div>
+                            </form>
+
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Medicine</th>
+                                            <th scope="col">On hand</th>
+                                            <th scope="col">Nearest expiry</th>
+                                            <th scope="col">Alert at</th>
+                                            <th scope="col">Status</th>
+                                            <th scope="col"><span class="visually-hidden">Actions</span></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="invBody"><tr><td colspan="6" class="mp-empty">Loading…</td></tr></tbody>
+                                </table>
+                            </div>
+                        </section>
+
+                        <section class="records-card inv-card" id="invDetail" hidden aria-labelledby="invDetailTitle">
+                            <div class="inv-head">
+                                <div>
+                                    <h2 id="invDetailTitle" class="mp-section-title" style="margin-bottom:2px;"></h2>
+                                    <p class="mp-room-sub" id="invDetailSub"></p>
+                                </div>
+                                <div class="inv-tools">
+                                    <button type="button" class="btn outline-btn inv-btn" id="invEditBtn" onclick="editMedicine()">Edit</button>
+                                    <button type="button" class="btn outline-btn inv-btn" onclick="closeMedicine()">Close</button>
+                                </div>
+                            </div>
+
+                            <div class="inv-forms">
+                                <form class="inv-form inv-move" id="invDispenseForm" onsubmit="event.preventDefault(); dispenseMedicine(this);">
+                                    <h3 class="mp-sub">Dispense to a patient</h3>
+                                    <label class="field-label" for="invPatient">Patient (today's visits)</label>
+                                    <select id="invPatient" class="form-input" required></select>
+                                    <div class="inv-grid inv-grid-2">
+                                        <div><label class="field-label" for="invDispenseQty">Quantity</label>
+                                            <input id="invDispenseQty" class="form-input" type="number" min="1" max="1000000" step="1" required></div>
+                                        <div><label class="field-label" for="invDispenseNote">Instructions (optional)</label>
+                                            <input id="invDispenseNote" class="form-input" maxlength="255" placeholder="as written by the doctor"></div>
+                                    </div>
+                                    <p class="field-help">Taken from the lot that expires first. Expired lots are never used.</p>
+                                    <button type="submit" class="btn btn-primary inv-btn">Dispense</button>
+                                </form>
+
+                                <form class="inv-form inv-move" id="invReceiveForm" onsubmit="event.preventDefault(); receiveMedicine(this);">
+                                    <h3 class="mp-sub">Receive stock</h3>
+                                    <div class="inv-grid inv-grid-2">
+                                        <div><label class="field-label" for="invLot">Lot / batch no.</label>
+                                            <input id="invLot" class="form-input" maxlength="50" required></div>
+                                        <div><label class="field-label" for="invExpiry">Expiry date</label>
+                                            <input id="invExpiry" class="form-input" type="date" required></div>
+                                        <div><label class="field-label" for="invReceiveQty">Quantity</label>
+                                            <input id="invReceiveQty" class="form-input" type="number" min="1" max="1000000" step="1" required></div>
+                                        <div><label class="field-label" for="invSource">Source (optional)</label>
+                                            <input id="invSource" class="form-input" maxlength="100" list="invSourceList" placeholder="DOH, LGU, donation">
+                                            <datalist id="invSourceList"><option value="DOH"></option><option value="City Health Office"></option><option value="LGU"></option><option value="Donation"></option><option value="Purchase"></option></datalist></div>
+                                    </div>
+                                    <button type="submit" class="btn btn-primary inv-btn">Receive</button>
+                                </form>
+                            </div>
+
+                            <h3 class="mp-sub inv-sub">Lots in stock</h3>
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead><tr><th scope="col">Lot</th><th scope="col">Expiry</th><th scope="col">On hand</th><th scope="col">Source</th><th scope="col">Received</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+                                    <tbody id="invBatches"></tbody>
+                                </table>
+                            </div>
+
+                            <h3 class="mp-sub inv-sub">History (latest 100)</h3>
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead><tr><th scope="col">When</th><th scope="col">Entry</th><th scope="col">Lot</th><th scope="col">Change</th><th scope="col">Lot balance</th><th scope="col">Patient / reason</th><th scope="col">By</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+                                    <tbody id="invHistory"></tbody>
                                 </table>
                             </div>
                         </section>
@@ -866,7 +991,12 @@
                                         <button type="button" class="profile-form-link" onclick="switchTabFromProfile('childhealth')">
                                             • Child Health Record <span id="childFormStatus"></span>
                                         </button>
+                                        <button type="button" class="profile-form-link" onclick="dispenseForProfile()">
+                                            • Dispense medicine
+                                        </button>
                                     </div>
+                                    <h3 class="mp-sub" style="margin-top:14px;">Medicines given this visit</h3>
+                                    <div id="profileDispensed"></div>
                                 </div>
                             </div>
                             <div class="medical-form-card grid-col" style="grid-column: 1 / -1;">

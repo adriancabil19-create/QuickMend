@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="QuickMend1.Tests/QuickMend1.Tests.csproj" />
   <Project Path="QuickMend1/QuickMend1.csproj" />
   <Project Path="QuickMendKiosk/QuickMendKiosk.csproj" />
   <Project Path="QuickMendMonitor/QuickMendMonitor.csproj" />

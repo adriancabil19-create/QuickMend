@@ -117,6 +117,59 @@ clinic before presenting the request as a guaranteed booking.
   hours, totals per person, a date range of up to 92 days, a per-person
   filter and a CSV download.
 
+## Medicines (inventory and dispensing)
+
+**Medicines** in the staff sidebar (Admin, Nurse, Doctor).
+
+| Who | Can do |
+|---|---|
+| Admin, Nurse, Doctor | See stock, lots and history; dispense to a patient |
+| Admin, Nurse | Add/edit medicines (turn one off instead of deleting), receive stock |
+| Admin only | Adjust a lot's count, dispose (expired/damaged/recalled), reverse a mistaken entry; a reason is always required |
+| Receptionist, Kiosk, public | No access |
+
+- Stock is never typed over. Every change is an entry in an append-only
+  ledger (`inventory_transactions`): received, dispensed, adjusted,
+  disposed, or a reversal that cancels an earlier entry (once). Each entry
+  keeps who, when, the lot and the lot balance after it.
+- **Dispensing** is always to a patient visit (today's visits, or the patient
+  opened from their profile via *Dispense medicine*) and takes the lot that
+  expires first. Expired lots are never dispensed; expired stock cannot be
+  received. The profile lists *Medicines given this visit*.
+- Alerts: out of stock, low stock (at or below the medicine's alert level),
+  expiring within `Inventory:NearExpiryDays` (default 90) and expired stock to
+  dispose.
+- Concurrency: every stock change locks the medicine row, so two people cannot
+  give out the same tablets; a form sent twice (double click, retry) is
+  recorded once (`request_id`).
+- Tables: `medicines`, `medicine_batches`, `inventory_transactions`, created
+  automatically on start. The same SQL, with backup and rollback notes, is in
+  `database/inventory_module.sql`.
+- Instructions typed when dispensing are recorded as written by staff; the
+  system does not suggest doses.
+
+## Sign-in length
+
+A sign-in lasts one shift: `Auth:SessionHours` (default 12, 1 to 24), then
+staff sign in again. The 15-minute screen lock still applies. The login rate
+limit is `RateLimits:LoginPerMinute` (default 10 per IP).
+
+## Automated tests
+
+`QuickMend1.Tests` starts the real app against a throwaway MySQL database
+(synthetic data only) and drops it afterwards:
+
+```
+dotnet test QuickMend1.Tests
+```
+
+The MySQL server comes from `QUICKMEND_TEST_MYSQL` (a connection string
+without `Database=`), default `Server=localhost;Port=3306;User=root;Password=;`.
+Covered: kiosk device key, public queue privacy, role limits, doctor-only
+diagnosis, stale-save protection, rooms and In/Out, My patients isolation,
+Time in records, and inventory (FEFO, stock limits, double submit, parallel
+dispensing, adjust/dispose/reverse permissions, ledger = stock on hand).
+
 ## Queue workflow
 
 Walk-in and online are separate lanes with their own numbers (`W-01`, `ON-01`),
