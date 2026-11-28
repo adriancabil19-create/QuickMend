@@ -345,11 +345,11 @@ const ROLE_NAV = {
     // The Live monitor shortcut is for whoever sets up the waiting-room TV.
     Receptionist: ['nav-queue', 'nav-display'],
     // Nurse/Doctor get a read-only view of the queue (the "nurse's panel").
-    Nurse: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-summary'],
-    Doctor: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-summary'],
-    Admin: ['nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-summary', 'nav-manageusers', 'nav-display']
+    Nurse: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-prenatal', 'nav-immunization', 'nav-summary'],
+    Doctor: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-prenatal', 'nav-immunization', 'nav-summary'],
+    Admin: ['nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-prenatal', 'nav-immunization', 'nav-summary', 'nav-manageusers', 'nav-display']
 };
-const ALL_GATED_NAV = ['nav-mypatients', 'nav-medicines', 'nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers', 'nav-display'];
+const ALL_GATED_NAV = ['nav-mypatients', 'nav-medicines', 'nav-prenatal', 'nav-immunization', 'nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers', 'nav-display'];
 
 function applyRoleVisibility(role) {
     const allowed = ROLE_NAV[role] || [];
@@ -721,7 +721,7 @@ function switchTab(tabId) {
         examPrefilledName = '';
     }
     if (tabId !== 'single-record') profileReturnTab = 'records';
-    const sections = ['overview', 'mypatients', 'medicines', 'forms', 'pedia', 'childhealth', 'checkup', 'records', 'single-record', 'queue', 'summary', 'manageusers'];
+    const sections = ['overview', 'mypatients', 'medicines', 'prenatal', 'immunization', 'forms', 'pedia', 'childhealth', 'checkup', 'records', 'single-record', 'queue', 'summary', 'manageusers'];
 
     sections.forEach(s => {
         const el = document.getElementById('tab-' + s) || document.getElementById(s + '-section') || document.getElementById(s);
@@ -746,6 +746,19 @@ function switchTab(tabId) {
         title.innerText = "My patients";
         document.getElementById('nav-mypatients').classList.add('active');
         loadMyPatients();
+    } else if (tabId === 'immunization') {
+        document.getElementById('tab-immunization').style.display = 'block';
+        title.innerText = "Immunization & growth";
+        document.getElementById('nav-immunization').classList.add('active');
+        imClose();
+        document.getElementById('imVaxFormWrap').innerHTML = '';
+        loadImmunizationTab();
+    } else if (tabId === 'prenatal') {
+        document.getElementById('tab-prenatal').style.display = 'block';
+        title.innerText = "Prenatal care";
+        document.getElementById('nav-prenatal').classList.add('active');
+        pnClose();
+        loadPrenatalRegistry();
     } else if (tabId === 'medicines') {
         document.getElementById('tab-medicines').style.display = 'block';
         title.innerText = "Medicines";
@@ -2712,7 +2725,7 @@ async function viewPatientRecord(id) {
     currentProfileId = rec.id;
     currentProfileUpdatedAt = rec.updatedAt || null;
 
-    const tabs = ['overview', 'mypatients', 'medicines', 'queue', 'records', 'forms', 'pedia', 'childhealth', 'checkup', 'single-record', 'summary', 'manageusers'];
+    const tabs = ['overview', 'mypatients', 'medicines', 'prenatal', 'immunization', 'queue', 'records', 'forms', 'pedia', 'childhealth', 'checkup', 'single-record', 'summary', 'manageusers'];
     tabs.forEach(tab => { const el = document.getElementById('tab-' + tab) || document.getElementById(tab + '-section'); if (el) el.style.display = 'none'; });
 
     setProfileTitle(rec);
@@ -3525,4 +3538,705 @@ async function loadProfileDispensed(recordId) {
             ? '<ul class="inv-given">' + given.map(r => `<li><strong>${-r.quantityChange} ${escapeHtml(r.unit)}(s)</strong> ${escapeHtml([r.medicine, r.strength, r.form].filter(Boolean).join(' '))}${r.note ? ` <span class="mp-muted">· ${escapeHtml(r.note)}</span>` : ''} <span class="mp-muted">· ${escapeHtml(formatDutyStamp(r.at))} by ${escapeHtml(r.by || '')}</span></li>`).join('') + '</ul>'
             : '<p class="mp-muted" style="margin:0;">No medicine given on this visit.</p>';
     } catch { box.innerHTML = ''; }
+}
+
+// ======================================================================
+// PRENATAL CARE
+// Pregnancy registry with follow-up, and per-patient pregnancy records with
+// prenatal visits. The system only stores what staff enter: EDD and age of
+// gestation from the LMP are shown as a suggestion staff can use or ignore;
+// "high risk" is always set by staff, with a written reason.
+// ======================================================================
+let pnPatient = null;        // last /api/maternal/patient response
+let pnRecordId = null;       // the visit record the view was opened from
+let pnEditingVisit = null;   // visit being corrected (object) or null
+
+const PN_STATUS_TEXT = { ACTIVE: 'Active', DELIVERED: 'Delivered', ENDED: 'Ended', TRANSFERRED: 'Transferred' };
+const PN_OUTCOMES = { DELIVERED: ['Live birth', 'Stillbirth'], ENDED: ['Pregnancy loss', 'Other'], TRANSFERRED: ['Transferred care', 'Moved away'] };
+
+function pnAddDays(dateStr, days) {
+    const d = new Date(dateStr + 'T00:00:00');
+    d.setDate(d.getDate() + days);
+    return d.toLocaleDateString('en-CA');
+}
+// Whole weeks and days from the LMP to a date (a suggestion only).
+function pnGaFromLmp(lmp, onDate) {
+    if (!lmp || !onDate) return null;
+    const days = Math.round((new Date(onDate + 'T00:00:00') - new Date(lmp + 'T00:00:00')) / 86400000);
+    if (days < 0 || days > 315) return null;
+    return { weeks: Math.floor(days / 7), days: days % 7 };
+}
+function pnGaText(w, d) { return w == null ? '-' : `${w}w${d ? ' ' + d + 'd' : ''}`; }
+
+async function loadPrenatalRegistry() {
+    const body = document.getElementById('pnBody');
+    const qs = new URLSearchParams({
+        status: document.getElementById('pnStatus').value,
+        highRisk: document.getElementById('pnHighRisk').checked,
+        overdue: document.getElementById('pnOverdue').checked,
+        q: document.getElementById('pnSearch').value.trim()
+    });
+    try {
+        const data = await invFetch(`/api/maternal/registry?${qs}`);
+        const s = data.summary;
+        document.getElementById('pnSummary').innerHTML = `
+            <span class="inv-chip"><strong>${s.active}</strong> active pregnancies</span>
+            <span class="inv-chip ${s.highRisk ? 'is-warn' : ''}"><strong>${s.highRisk}</strong> marked high risk</span>
+            <span class="inv-chip ${s.overdue ? 'is-bad' : ''}"><strong>${s.overdue}</strong> follow-up overdue</span>
+            <span class="inv-chip"><strong>${s.dueWithin30Days}</strong> EDD within 30 days</span>`;
+        body.innerHTML = data.rows.length
+            ? data.rows.map(r => `
+                <tr>
+                    <td><strong>${escapeHtml(r.name)}</strong>${r.highRisk ? ' <span class="inv-status is-warn">High risk</span>' : ''}${r.status !== 'ACTIVE' ? ` <span class="inv-status">${escapeHtml(PN_STATUS_TEXT[r.status] || r.status)}${r.outcome ? ': ' + escapeHtml(r.outcome) : ''}</span>` : ''}
+                        <br><span class="mp-muted">${r.age != null ? r.age + ' yrs · ' : ''}${escapeHtml(r.contact || '')}</span></td>
+                    <td>G${r.gravida ?? '?'} P${r.para ?? '?'}</td>
+                    <td>${invDate(r.edd)}</td>
+                    <td>${r.lastVisit ? `${invDate(r.lastVisit)}<br><span class="mp-muted">AOG ${escapeHtml(r.lastGa || '-')}</span>` : '<span class="mp-muted">No visit yet</span>'}</td>
+                    <td>${invDate(r.nextVisit)}${r.overdue ? `<br><span class="inv-status is-bad">${r.daysOverdue} day${r.daysOverdue === 1 ? '' : 's'} overdue</span>` : ''}</td>
+                    <td>${r.visits}</td>
+                    <td><button type="button" class="user-action-btn reset" onclick="openPrenatal(${r.recordId})">Open</button></td>
+                </tr>`).join('')
+            : '<tr><td colspan="7" class="mp-empty">No pregnancy records match.</td></tr>';
+    } catch (err) {
+        body.innerHTML = `<tr><td colspan="7" class="mp-empty" style="color:var(--danger);">${escapeHtml(err.message)}</td></tr>`;
+    }
+}
+
+let pnSearchTimer = null;
+document.addEventListener('DOMContentLoaded', () => {
+    const search = document.getElementById('pnSearch');
+    if (search) search.addEventListener('input', () => { clearTimeout(pnSearchTimer); pnSearchTimer = setTimeout(loadPrenatalRegistry, 250); });
+    ['pnStatus', 'pnHighRisk', 'pnOverdue'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', loadPrenatalRegistry);
+    });
+});
+
+function pnClose() { pnPatient = null; pnEditingVisit = null; document.getElementById('pnDetail').hidden = true; }
+function pnOpenProfile() { if (pnRecordId) { profileReturnTab = 'records'; viewPatientRecord(pnRecordId); } }
+
+// From a patient profile.
+function prenatalForProfile() {
+    if (!currentProfileId) return;
+    const id = currentProfileId;
+    switchTab('prenatal');
+    openPrenatal(id);
+}
+
+async function openPrenatal(recordId) {
+    try {
+        pnPatient = await invFetch(`/api/maternal/patient?recordId=${recordId}`);
+    } catch (err) { notify(err.message, 'error'); return; }
+    pnRecordId = recordId;
+    pnEditingVisit = null;
+    pnRender();
+    const panel = document.getElementById('pnDetail');
+    panel.hidden = false;
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function pnEpisodeForm(ep) {
+    const v = ep || {};
+    return `
+        <form class="inv-form" id="pnEpisodeForm" onsubmit="event.preventDefault(); pnSaveEpisode(${ep ? ep.id : 'null'}, this);">
+            <h3 class="mp-sub">${ep ? 'Edit pregnancy details' : 'Start a prenatal record'}</h3>
+            <div class="inv-grid">
+                <div><label class="field-label" for="pnLmp">LMP (last menstrual period)</label>
+                    <input id="pnLmp" class="form-input" type="date" value="${escapeAttr(v.lmp || '')}" oninput="pnEddHint()"></div>
+                <div><label class="field-label" for="pnEdd">EDD (expected delivery)</label>
+                    <input id="pnEdd" class="form-input" type="date" value="${escapeAttr(v.edd || '')}">
+                    <p class="field-help" id="pnEddHint"></p></div>
+                <div><label class="field-label" for="pnGravida">Gravida</label>
+                    <input id="pnGravida" class="form-input" type="number" min="0" max="30" value="${v.gravida ?? ''}"></div>
+                <div><label class="field-label" for="pnPara">Para</label>
+                    <input id="pnPara" class="form-input" type="number" min="0" max="30" value="${v.para ?? ''}"></div>
+            </div>
+            <label class="field-label" for="pnHistory">Previous pregnancies / obstetric history (optional)</label>
+            <textarea id="pnHistory" class="form-input pn-text" maxlength="1000" rows="2">${escapeHtml(v.obstetricHistory || '')}</textarea>
+            <label class="inv-check" style="margin-top:10px;"><input type="checkbox" id="pnRisk" ${v.highRisk ? 'checked' : ''} onchange="document.getElementById('pnRiskWrap').hidden = !this.checked"> Mark as high risk (staff decision)</label>
+            <div id="pnRiskWrap" ${v.highRisk ? '' : 'hidden'}>
+                <label class="field-label" for="pnRiskNotes">Why (required when high risk)</label>
+                <textarea id="pnRiskNotes" class="form-input pn-text" maxlength="1000" rows="2">${escapeHtml(v.riskNotes || '')}</textarea>
+            </div>
+            <div class="mp-actions">
+                <button type="submit" class="btn btn-primary inv-btn">${ep ? 'Save details' : 'Start prenatal record'}</button>
+                ${ep ? '<button type="button" class="btn outline-btn inv-btn" onclick="pnRender()">Cancel</button>' : ''}
+            </div>
+        </form>`;
+}
+
+function pnEddHint() {
+    const lmp = document.getElementById('pnLmp').value;
+    const hint = document.getElementById('pnEddHint');
+    if (!hint) return;
+    if (!lmp) { hint.innerHTML = ''; return; }
+    const edd = pnAddDays(lmp, 280);
+    hint.innerHTML = `LMP + 280 days = ${escapeHtml(formatLongDate(edd))}. <button type="button" class="link-btn" onclick="document.getElementById('pnEdd').value='${edd}'">Use this date</button> (check it, e.g. against an ultrasound).`;
+}
+
+function pnVisitForm(ep, visit) {
+    const v = visit || {};
+    const date = v.visitDate || manilaDay(0);
+    return `
+        <form class="inv-form" id="pnVisitForm" onsubmit="event.preventDefault(); pnSaveVisit(${ep.id}, ${visit ? visit.id : 'null'}, this);">
+            <h3 class="mp-sub">${visit ? `Correct the visit of ${escapeHtml(formatLongDate(visit.visitDate))}` : 'Record a prenatal visit'}</h3>
+            <div class="inv-grid">
+                <div><label class="field-label" for="pnVDate">Visit date</label>
+                    <input id="pnVDate" class="form-input" type="date" required value="${escapeAttr(date)}" max="${manilaDay(0)}" oninput="pnGaHint()"></div>
+                <div><label class="field-label" for="pnGaW">AOG weeks</label>
+                    <input id="pnGaW" class="form-input" type="number" min="0" max="45" value="${v.gaWeeks ?? ''}"></div>
+                <div><label class="field-label" for="pnGaD">AOG days</label>
+                    <input id="pnGaD" class="form-input" type="number" min="0" max="6" value="${v.gaDays ?? ''}">
+                    <p class="field-help" id="pnGaHint"></p></div>
+                <div><label class="field-label" for="pnBp">Blood pressure</label>
+                    <input id="pnBp" class="form-input" maxlength="7" placeholder="110/70" value="${escapeAttr(v.bloodPressure || '')}"></div>
+                <div><label class="field-label" for="pnWeight">Weight (kg)</label>
+                    <input id="pnWeight" class="form-input" type="number" min="20" max="250" step="0.1" value="${v.weightKg ?? ''}"></div>
+                <div><label class="field-label" for="pnFh">Fundal height (cm)</label>
+                    <input id="pnFh" class="form-input" type="number" min="0" max="60" step="0.1" value="${v.fundalHeightCm ?? ''}"></div>
+                <div><label class="field-label" for="pnFhr">Fetal heart rate (bpm)</label>
+                    <input id="pnFhr" class="form-input" type="number" min="50" max="250" value="${v.fetalHeartRate ?? ''}"></div>
+                <div><label class="field-label" for="pnNext">Next visit</label>
+                    <input id="pnNext" class="form-input" type="date" value="${escapeAttr(v.nextVisitDate || '')}"></div>
+            </div>
+            <div class="inv-grid inv-grid-2">
+                <div><label class="field-label" for="pnFindings">Findings / complaints</label>
+                    <textarea id="pnFindings" class="form-input pn-text" maxlength="1000" rows="2">${escapeHtml(v.findings || '')}</textarea></div>
+                <div><label class="field-label" for="pnCare">Care given (counseling, supplements, referral…)</label>
+                    <textarea id="pnCare" class="form-input pn-text" maxlength="1000" rows="2">${escapeHtml(v.careGiven || '')}</textarea></div>
+            </div>
+            <div class="mp-actions">
+                <button type="submit" class="btn btn-primary inv-btn">${visit ? 'Save correction' : 'Save visit'}</button>
+                ${visit ? '<button type="button" class="btn outline-btn inv-btn" onclick="pnEditingVisit = null; pnRender()">Cancel</button>' : ''}
+            </div>
+        </form>`;
+}
+
+function pnGaHint() {
+    const ep = pnActive();
+    const hint = document.getElementById('pnGaHint');
+    if (!ep || !hint) return;
+    const ga = pnGaFromLmp(ep.lmp, document.getElementById('pnVDate').value);
+    hint.innerHTML = ga
+        ? `From LMP: ${ga.weeks}w ${ga.days}d. <button type="button" class="link-btn" onclick="document.getElementById('pnGaW').value=${ga.weeks}; document.getElementById('pnGaD').value=${ga.days};">Use</button>`
+        : '';
+}
+
+function pnActive() { return pnPatient && pnPatient.episodes.find(e => e.status === 'ACTIVE'); }
+
+function pnRender(mode) {
+    const p = pnPatient.patient;
+    const ep = pnActive();
+    document.getElementById('pnDetailTitle').textContent = [p.lastName, [p.firstName, p.middleName].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    document.getElementById('pnDetailSub').textContent =
+        [p.age != null ? `${p.age} yrs` : '', p.bday ? `born ${formatLongDate(p.bday)}` : '', p.contact, p.address, `${p.visitCount} visit record${p.visitCount === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+
+    let html = '';
+    if (!ep) {
+        html += `<p class="mp-empty-big">No active pregnancy record.</p>${pnEpisodeForm(null)}`;
+    } else if (mode === 'edit') {
+        html += pnEpisodeForm(ep);
+    } else if (mode === 'close') {
+        html += `
+            <form class="inv-form" onsubmit="event.preventDefault(); pnCloseEpisode(${ep.id}, this);">
+                <h3 class="mp-sub">Close this pregnancy record</h3>
+                <div class="inv-grid">
+                    <div><label class="field-label" for="pnCloseStatus">Result</label>
+                        <select id="pnCloseStatus" class="form-input" onchange="pnOutcomeOptions()" required>
+                            <option value="DELIVERED">Delivered</option><option value="ENDED">Pregnancy ended</option><option value="TRANSFERRED">Care transferred / moved</option>
+                        </select></div>
+                    <div><label class="field-label" for="pnOutcome">Outcome</label>
+                        <select id="pnOutcome" class="form-input" required></select></div>
+                    <div><label class="field-label" for="pnOutDate">Date</label>
+                        <input id="pnOutDate" class="form-input" type="date" required max="${manilaDay(0)}" value="${manilaDay(0)}"></div>
+                    <div><label class="field-label" for="pnPlace">Place (optional)</label>
+                        <input id="pnPlace" class="form-input" maxlength="100"></div>
+                    <div><label class="field-label" for="pnAttended">Attended by (optional)</label>
+                        <input id="pnAttended" class="form-input" maxlength="100"></div>
+                </div>
+                <label class="field-label" for="pnOutNotes">Notes (optional)</label>
+                <textarea id="pnOutNotes" class="form-input pn-text" maxlength="1000" rows="2"></textarea>
+                <p class="field-help">After closing, the record can no longer be edited. Only the Admin can reopen it.</p>
+                <div class="mp-actions">
+                    <button type="submit" class="btn btn-primary inv-btn">Close record</button>
+                    <button type="button" class="btn outline-btn inv-btn" onclick="pnRender()">Cancel</button>
+                </div>
+            </form>`;
+    } else {
+        const ga = pnGaFromLmp(ep.lmp, manilaDay(0));
+        html += `
+            <div class="pn-episode">
+                <div class="pn-facts">
+                    <div><dt>LMP</dt><dd>${invDate(ep.lmp)}</dd></div>
+                    <div><dt>EDD</dt><dd>${invDate(ep.edd)}</dd></div>
+                    <div><dt>From LMP today</dt><dd>${ga ? `${ga.weeks}w ${ga.days}d` : '-'}</dd></div>
+                    <div><dt>G / P</dt><dd>G${ep.gravida ?? '?'} P${ep.para ?? '?'}</dd></div>
+                    <div><dt>Risk</dt><dd>${ep.highRisk ? '<span class="inv-status is-warn">High risk</span>' : 'Not marked'}</dd></div>
+                </div>
+                ${ep.highRisk && ep.riskNotes ? `<p class="pn-note"><strong>Risk notes:</strong> ${escapeHtml(ep.riskNotes)}</p>` : ''}
+                ${ep.obstetricHistory ? `<p class="pn-note"><strong>History:</strong> ${escapeHtml(ep.obstetricHistory)}</p>` : ''}
+                <p class="mp-muted pn-meta">Started ${escapeHtml(formatDutyStamp(ep.createdAt))} by ${escapeHtml(ep.createdBy || '')} · last saved ${escapeHtml(formatDutyStamp(ep.updatedAt))} by ${escapeHtml(ep.updatedBy || '')}</p>
+                <div class="mp-actions" style="margin-top:8px;">
+                    <button type="button" class="btn outline-btn inv-btn" onclick="pnRender('edit')">Edit details</button>
+                    <button type="button" class="btn outline-btn inv-btn" onclick="pnRender('close')">Close pregnancy record</button>
+                </div>
+            </div>
+            ${pnVisitForm(ep, pnEditingVisit)}`;
+    }
+
+    pnPatient.episodes.forEach(e => {
+        const closed = e.status !== 'ACTIVE';
+        if (closed) {
+            html += `<div class="pn-closed"><h3 class="mp-sub inv-sub">Earlier pregnancy · ${escapeHtml(PN_STATUS_TEXT[e.status])}${e.outcome ? ': ' + escapeHtml(e.outcome) : ''} (${invDate(e.outcomeDate)})</h3>
+                <p class="mp-muted" style="margin:0 0 8px;">EDD ${invDate(e.edd)} · G${e.gravida ?? '?'} P${e.para ?? '?'}${e.outcomePlace ? ' · ' + escapeHtml(e.outcomePlace) : ''}${e.attendedBy ? ' · attended by ' + escapeHtml(e.attendedBy) : ''}
+                ${invIsAdmin() ? ` · <button type="button" class="link-btn" onclick="pnReopen(${e.id})">Reopen (Admin)</button>` : ''}</p></div>`;
+        } else {
+            html += `<h3 class="mp-sub inv-sub">Prenatal visits</h3>`;
+        }
+        html += `<div class="table-responsive"><table class="patient-table">
+            <thead><tr><th scope="col">Date</th><th scope="col">AOG</th><th scope="col">BP</th><th scope="col">Weight</th><th scope="col">Fundal ht.</th><th scope="col">FHR</th><th scope="col">Findings / care</th><th scope="col">Next visit</th><th scope="col">By</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody>${e.visits.length ? e.visits.map(v => `
+                <tr>
+                    <td>${invDate(v.visitDate)}</td>
+                    <td>${pnGaText(v.gaWeeks, v.gaDays)}</td>
+                    <td>${escapeHtml(v.bloodPressure || '-')}</td>
+                    <td>${v.weightKg != null ? v.weightKg + ' kg' : '-'}</td>
+                    <td>${v.fundalHeightCm != null ? v.fundalHeightCm + ' cm' : '-'}</td>
+                    <td>${v.fetalHeartRate ?? '-'}</td>
+                    <td>${[v.findings, v.careGiven ? 'Care: ' + v.careGiven : ''].filter(Boolean).map(escapeHtml).join('<br>') || '-'}</td>
+                    <td>${invDate(v.nextVisitDate)}</td>
+                    <td>${escapeHtml(v.updatedBy || v.createdBy || '')}</td>
+                    <td>${closed ? '' : `<button type="button" class="user-action-btn reset" onclick="pnEditVisit(${v.id})">Correct</button>`}</td>
+                </tr>`).join('') : '<tr><td colspan="10" class="mp-empty">No visits recorded.</td></tr>'}</tbody></table></div>`;
+    });
+
+    document.getElementById('pnDetailBody').innerHTML = html;
+    if (mode === 'close') pnOutcomeOptions();
+    if (document.getElementById('pnLmp')) pnEddHint();
+    if (document.getElementById('pnVDate')) pnGaHint();
+}
+
+function pnOutcomeOptions() {
+    const status = document.getElementById('pnCloseStatus').value;
+    document.getElementById('pnOutcome').innerHTML = PN_OUTCOMES[status].map(o => `<option value="${escapeAttr(o)}">${escapeHtml(o)}</option>`).join('');
+}
+
+function pnNum(id) { const v = document.getElementById(id).value; return v === '' ? null : Number(v); }
+function pnVal(id) { return document.getElementById(id).value.trim(); }
+
+async function pnSaveEpisode(id, form) {
+    const ep = id ? pnActive() : null;
+    const body = {
+        recordId: pnRecordId, lmp: pnVal('pnLmp'), edd: pnVal('pnEdd'), gravida: pnNum('pnGravida'), para: pnNum('pnPara'),
+        obstetricHistory: pnVal('pnHistory'), highRisk: document.getElementById('pnRisk').checked,
+        riskNotes: document.getElementById('pnRisk').checked ? pnVal('pnRiskNotes') : '',
+        expectedUpdatedAt: ep ? ep.updatedAt : null
+    };
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try {
+            await invFetch(id ? `/api/maternal/episodes/${id}` : '/api/maternal/episodes', {
+                method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            notify(id ? 'Pregnancy details saved.' : 'Prenatal record started.', 'success');
+            await openPrenatal(pnRecordId);
+            loadPrenatalRegistry();
+        } catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+function pnEditVisit(visitId) {
+    const ep = pnActive();
+    pnEditingVisit = ep && ep.visits.find(v => v.id === visitId) || null;
+    pnRender();
+    document.getElementById('pnVisitForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function pnSaveVisit(episodeId, visitId, form) {
+    const body = {
+        visitDate: pnVal('pnVDate'), gaWeeks: pnNum('pnGaW'), gaDays: pnNum('pnGaD'), bloodPressure: pnVal('pnBp'),
+        weightKg: pnNum('pnWeight'), fundalHeightCm: pnNum('pnFh'), fetalHeartRate: pnNum('pnFhr'),
+        findings: pnVal('pnFindings'), careGiven: pnVal('pnCare'), nextVisitDate: pnVal('pnNext'),
+        expectedUpdatedAt: pnEditingVisit ? pnEditingVisit.updatedAt : null
+    };
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try {
+            await invFetch(visitId ? `/api/maternal/visits/${visitId}` : `/api/maternal/episodes/${episodeId}/visits`, {
+                method: visitId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            notify(visitId ? 'Visit corrected. The earlier version is kept in the history.' : 'Prenatal visit saved.', 'success');
+            await openPrenatal(pnRecordId);
+            loadPrenatalRegistry();
+        } catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+async function pnCloseEpisode(id, form) {
+    const body = {
+        status: pnVal('pnCloseStatus'), outcome: pnVal('pnOutcome'), outcomeDate: pnVal('pnOutDate'),
+        place: pnVal('pnPlace'), attendedBy: pnVal('pnAttended'), notes: pnVal('pnOutNotes')
+    };
+    const ok = await askConfirm({
+        title: 'Close this pregnancy record?',
+        message: `${PN_STATUS_TEXT[body.status]}: ${body.outcome}, ${formatLongDate(body.outcomeDate)}. The record can no longer be edited after this.`,
+        confirmLabel: 'Close record'
+    });
+    if (!ok) return;
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try {
+            await invPost(`/api/maternal/episodes/${id}/close`, body);
+            notify('Pregnancy record closed.', 'success');
+            await openPrenatal(pnRecordId);
+            loadPrenatalRegistry();
+        } catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+async function pnReopen(id) {
+    const result = await askConfirm({
+        title: 'Reopen this pregnancy record?',
+        message: 'Use only when it was closed by mistake. The closed version is kept in the history.',
+        reasons: ['Closed by mistake', 'Wrong patient', 'Wrong outcome'],
+        reasonRequired: true,
+        confirmLabel: 'Reopen'
+    });
+    if (!result) return;
+    try {
+        await invPost(`/api/maternal/episodes/${id}/reopen`, { reason: result.reason });
+        notify('Pregnancy record reopened.', 'success');
+        await openPrenatal(pnRecordId);
+        loadPrenatalRegistry();
+    } catch (err) { notify(err.message, 'error'); }
+}
+
+// ======================================================================
+// IMMUNIZATION & GROWTH
+// Follow-up list (doses due/overdue), the Admin's vaccine list, and per-
+// patient doses and growth measurements. No schedule is built in: the next
+// due date is what staff enter with each dose.
+// ======================================================================
+let imVaccines = [];
+let imPatient = null;
+let imRecordId = null;
+let imEditingDose = null;
+let imEditingGrowth = null;
+
+const IM_SITES = ['Left thigh', 'Right thigh', 'Left arm', 'Right arm', 'Oral', 'Intradermal (right arm)'];
+
+async function loadImmunizationTab() {
+    document.getElementById('imAddVaxBtn').hidden = !invIsAdmin();
+    await Promise.all([loadImmunizationDue(), loadVaccineList()]);
+}
+
+async function loadImmunizationDue() {
+    const body = document.getElementById('imDueBody');
+    const qs = new URLSearchParams({ q: document.getElementById('imSearch').value.trim(), overdueOnly: document.getElementById('imOverdueOnly').checked });
+    try {
+        const data = await invFetch(`/api/immunization/due?${qs}`);
+        const s = data.summary;
+        document.getElementById('imSummary').innerHTML = `
+            <span class="inv-chip ${s.overdue ? 'is-bad' : ''}"><strong>${s.overdue}</strong> dose${s.overdue === 1 ? '' : 's'} overdue</span>
+            <span class="inv-chip ${s.dueSoon ? 'is-warn' : ''}"><strong>${s.dueSoon}</strong> due within ${s.dueSoonDays} days</span>`;
+        body.innerHTML = data.items.length
+            ? data.items.map(i => `
+                <tr>
+                    <td><strong>${escapeHtml(i.name)}</strong><br><span class="mp-muted">${escapeHtml(i.age || '')}${i.contact ? ' · ' + escapeHtml(i.contact) : ''}</span></td>
+                    <td>${escapeHtml(i.vaccine)} dose ${i.doseDue} of ${i.dosesInSeries}</td>
+                    <td>${invDate(i.dueDate)}${i.overdue ? `<br><span class="inv-status is-bad">${i.daysOverdue} day${i.daysOverdue === 1 ? '' : 's'} overdue</span>` : ''}</td>
+                    <td>${invDate(i.lastGiven)}</td>
+                    <td><button type="button" class="user-action-btn reset" onclick="openImmunization(${i.recordId})">Open</button></td>
+                </tr>`).join('')
+            : '<tr><td colspan="5" class="mp-empty">No doses due right now.</td></tr>';
+    } catch (err) {
+        body.innerHTML = `<tr><td colspan="5" class="mp-empty" style="color:var(--danger);">${escapeHtml(err.message)}</td></tr>`;
+    }
+}
+
+async function loadVaccineList() {
+    const body = document.getElementById('imVaxBody');
+    try {
+        imVaccines = await invFetch(`/api/immunization/vaccines?includeInactive=true`);
+        const show = document.getElementById('imShowInactive').checked;
+        const rows = imVaccines.filter(v => show || v.isActive);
+        body.innerHTML = rows.length
+            ? rows.map(v => `
+                <tr>
+                    <td><strong>${escapeHtml(v.name)}</strong></td>
+                    <td>${v.dosesInSeries}</td>
+                    <td>${escapeHtml(v.notes || '')}</td>
+                    <td>${v.isActive ? '<span class="inv-status is-ok">In use</span>' : '<span class="inv-status">Turned off</span>'}</td>
+                    <td>${invIsAdmin() ? `<button type="button" class="user-action-btn reset" onclick="imVaccineForm(${v.id})">Edit</button>` : ''}</td>
+                </tr>`).join('')
+            : `<tr><td colspan="5" class="mp-empty">${invIsAdmin() ? 'No vaccines yet. Add the vaccines the health center gives.' : 'No vaccines yet. Ask the Admin to add the vaccines the health center gives.'}</td></tr>`;
+    } catch (err) {
+        body.innerHTML = `<tr><td colspan="5" class="mp-empty" style="color:var(--danger);">${escapeHtml(err.message)}</td></tr>`;
+    }
+}
+
+function imVaccineForm(id) {
+    const v = id ? imVaccines.find(x => x.id === id) : null;
+    document.getElementById('imVaxFormWrap').innerHTML = `
+        <form class="inv-form" onsubmit="event.preventDefault(); imSaveVaccine(${id || 'null'}, this);">
+            <h3 class="mp-sub">${v ? 'Edit ' + escapeHtml(v.name) : 'New vaccine'}</h3>
+            <div class="inv-grid">
+                <div><label class="field-label" for="imVaxName">Name (as the health center writes it)</label>
+                    <input id="imVaxName" class="form-input" maxlength="60" required value="${escapeAttr(v ? v.name : '')}"></div>
+                <div><label class="field-label" for="imVaxDoses">Doses in the series</label>
+                    <input id="imVaxDoses" class="form-input" type="number" min="1" max="10" required value="${v ? v.dosesInSeries : 1}"></div>
+            </div>
+            <label class="field-label" for="imVaxNotes">Notes, e.g. the schedule the health center follows (optional)</label>
+            <textarea id="imVaxNotes" class="form-input pn-text" maxlength="500" rows="2">${escapeHtml(v ? v.notes || '' : '')}</textarea>
+            ${v ? `<label class="inv-check"><input type="checkbox" id="imVaxActive" ${v.isActive ? 'checked' : ''}> In use</label>` : ''}
+            <div class="mp-actions">
+                <button type="submit" class="btn btn-primary inv-btn">Save vaccine</button>
+                <button type="button" class="btn outline-btn inv-btn" onclick="document.getElementById('imVaxFormWrap').innerHTML = ''">Cancel</button>
+            </div>
+        </form>`;
+    document.getElementById('imVaxName').focus();
+}
+
+async function imSaveVaccine(id, form) {
+    const body = {
+        name: pnVal('imVaxName'), dosesInSeries: pnNum('imVaxDoses'), notes: pnVal('imVaxNotes'),
+        isActive: id ? document.getElementById('imVaxActive').checked : true
+    };
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try {
+            await invFetch(id ? `/api/immunization/vaccines/${id}` : '/api/immunization/vaccines', {
+                method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            notify(`${body.name} saved.`, 'success');
+            document.getElementById('imVaxFormWrap').innerHTML = '';
+            await loadVaccineList();
+            if (imRecordId) await openImmunization(imRecordId, true);
+        } catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+let imSearchTimer = null;
+document.addEventListener('DOMContentLoaded', () => {
+    const search = document.getElementById('imSearch');
+    if (search) search.addEventListener('input', () => { clearTimeout(imSearchTimer); imSearchTimer = setTimeout(loadImmunizationDue, 250); });
+    const overdue = document.getElementById('imOverdueOnly');
+    if (overdue) overdue.addEventListener('change', loadImmunizationDue);
+    const inactive = document.getElementById('imShowInactive');
+    if (inactive) inactive.addEventListener('change', loadVaccineList);
+});
+
+function imClose() { imPatient = null; imRecordId = null; document.getElementById('imDetail').hidden = true; }
+function imOpenProfile() { if (imRecordId) { profileReturnTab = 'records'; viewPatientRecord(imRecordId); } }
+
+function immunizationForProfile() {
+    if (!currentProfileId) return;
+    const id = currentProfileId;
+    switchTab('immunization');
+    openImmunization(id);
+}
+
+async function openImmunization(recordId, keepScroll) {
+    try {
+        imPatient = await invFetch(`/api/immunization/patient?recordId=${recordId}`);
+        if (!imVaccines.length) imVaccines = await invFetch('/api/immunization/vaccines?includeInactive=true');
+    } catch (err) { notify(err.message, 'error'); return; }
+    imRecordId = recordId;
+    imEditingDose = null;
+    imEditingGrowth = null;
+    imRender();
+    const panel = document.getElementById('imDetail');
+    panel.hidden = false;
+    if (!keepScroll) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function imDoseOptions(vaccineId, selected) {
+    const v = imVaccines.find(x => x.id === Number(vaccineId));
+    if (!v) return '';
+    return Array.from({ length: v.dosesInSeries }, (_, i) => i + 1)
+        .map(n => `<option value="${n}" ${n === selected ? 'selected' : ''}>Dose ${n} of ${v.dosesInSeries}</option>`).join('');
+}
+
+function imVaccineChanged() {
+    const vid = Number(document.getElementById('imVax').value);
+    const s = imPatient.summary.find(x => x.vaccineId === vid);
+    document.getElementById('imDose').innerHTML = imDoseOptions(vid, s && s.suggestedDose ? s.suggestedDose : 1);
+}
+
+function imRender() {
+    const p = imPatient.patient;
+    document.getElementById('imDetailTitle').textContent = [p.lastName, [p.firstName, p.middleName].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    document.getElementById('imDetailSub').textContent = [p.age, p.bday ? `born ${formatLongDate(p.bday)}` : 'no birthday on record', p.gender, p.contact].filter(Boolean).join(' · ');
+
+    const summary = imPatient.summary.length
+        ? `<div class="im-summary">${imPatient.summary.map(s => `
+            <div class="im-vax ${s.complete ? 'is-done' : s.overdue ? 'is-overdue' : ''}">
+                <strong>${escapeHtml(s.vaccine)}</strong>
+                <span>${s.dosesGiven.length} of ${s.dosesInSeries} dose${s.dosesInSeries === 1 ? '' : 's'}${s.dosesGiven.length ? ' (' + s.dosesGiven.join(', ') + ')' : ''}</span>
+                <span class="mp-muted">${s.complete ? 'Series complete' : s.nextDue ? `Next due ${escapeHtml(formatLongDate(s.nextDue))}${s.overdue ? ' · overdue' : ''}` : s.dosesGiven.length ? 'No next date set' : 'Not started'}</span>
+            </div>`).join('')}</div>`
+        : '<p class="mp-muted">No vaccines in the list yet.</p>';
+
+    const active = imVaccines.filter(v => v.isActive);
+    const d = imEditingDose;
+    // Default to what this child most likely needs: overdue, then due, then not complete.
+    const open = imPatient.summary.filter(x => x.isActive && !x.complete);
+    const pick = open.find(x => x.overdue) || open.find(x => x.nextDue) || open[0];
+    const vaxId = d ? d.vaccineId : (pick ? pick.vaccineId : (active[0] ? active[0].id : null));
+    const sugg = d ? d.doseNumber : ((imPatient.summary.find(s => s.vaccineId === vaxId) || {}).suggestedDose || 1);
+    const doseForm = active.length || d ? `
+        <form class="inv-form" id="imDoseForm" onsubmit="event.preventDefault(); imSaveDose(this);">
+            <h3 class="mp-sub">${d ? `Correct ${escapeHtml(d.vaccine)} dose ${d.doseNumber}` : 'Record a dose given'}</h3>
+            <div class="inv-grid">
+                <div><label class="field-label" for="imVax">Vaccine</label>
+                    <select id="imVax" class="form-input" onchange="imVaccineChanged()" required>
+                        ${imVaccines.filter(v => v.isActive || (d && v.id === d.vaccineId)).map(v => `<option value="${v.id}" ${v.id === vaxId ? 'selected' : ''}>${escapeHtml(v.name)}</option>`).join('')}
+                    </select></div>
+                <div><label class="field-label" for="imDose">Dose</label>
+                    <select id="imDose" class="form-input" required>${imDoseOptions(vaxId, sugg)}</select></div>
+                <div><label class="field-label" for="imGiven">Date given</label>
+                    <input id="imGiven" class="form-input" type="date" required max="${manilaDay(0)}" value="${escapeAttr(d ? d.dateGiven : manilaDay(0))}"></div>
+                <div><label class="field-label" for="imLot">Lot no. (optional)</label>
+                    <input id="imLot" class="form-input" maxlength="50" value="${escapeAttr(d ? d.lotNo || '' : '')}"></div>
+                <div><label class="field-label" for="imSite">Site (optional)</label>
+                    <input id="imSite" class="form-input" maxlength="30" list="imSiteList" value="${escapeAttr(d ? d.site || '' : '')}">
+                    <datalist id="imSiteList">${IM_SITES.map(s => `<option value="${escapeAttr(s)}"></option>`).join('')}</datalist></div>
+                <div><label class="field-label" for="imNext">Next dose due (optional)</label>
+                    <input id="imNext" class="form-input" type="date" value="${escapeAttr(d ? d.nextDueDate || '' : '')}">
+                    <p class="field-help">As the health center's schedule says. Leave empty for the last dose.</p></div>
+            </div>
+            <label class="field-label" for="imNotes">Notes (optional)</label>
+            <input id="imNotes" class="form-input" maxlength="500" value="${escapeAttr(d ? d.notes || '' : '')}">
+            <div class="mp-actions">
+                <button type="submit" class="btn btn-primary inv-btn">${d ? 'Save correction' : 'Save dose'}</button>
+                ${d ? '<button type="button" class="btn outline-btn inv-btn" onclick="imEditingDose = null; imRender()">Cancel</button>' : ''}
+            </div>
+        </form>` : `<p class="mp-muted">${invIsAdmin() ? 'Add vaccines to the vaccine list below first.' : 'Ask the Admin to add vaccines to the vaccine list first.'}</p>`;
+
+    const doses = `<h3 class="mp-sub inv-sub">Doses given</h3>
+        <div class="table-responsive"><table class="patient-table">
+            <thead><tr><th scope="col">Date</th><th scope="col">Vaccine</th><th scope="col">Dose</th><th scope="col">Age</th><th scope="col">Lot / site</th><th scope="col">Next due</th><th scope="col">By</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody>${imPatient.doses.length ? imPatient.doses.map(x => `
+                <tr class="${x.isVoided ? 'inv-reversed' : ''}">
+                    <td>${invDate(x.dateGiven)}</td>
+                    <td>${escapeHtml(x.vaccine || '')}${x.isVoided ? ` <span class="inv-status">voided: ${escapeHtml(x.voidReason || '')}</span>` : ''}</td>
+                    <td>${x.doseNumber} of ${x.dosesInSeries}</td>
+                    <td>${escapeHtml(x.ageAtDose || '-')}</td>
+                    <td>${[x.lotNo, x.site].filter(Boolean).map(escapeHtml).join(' · ') || '-'}${x.notes ? `<br><span class="mp-muted">${escapeHtml(x.notes)}</span>` : ''}</td>
+                    <td>${invDate(x.nextDueDate)}</td>
+                    <td>${escapeHtml(x.updatedBy || x.createdBy || '')}</td>
+                    <td>${x.isVoided ? '' : `<button type="button" class="user-action-btn reset" onclick="imEditDose(${x.id})">Correct</button>
+                        ${invIsAdmin() ? `<button type="button" class="user-action-btn toggle" onclick="imVoidDose(${x.id})">Void</button>` : ''}`}</td>
+                </tr>`).join('') : '<tr><td colspan="8" class="mp-empty">No doses recorded.</td></tr>'}</tbody></table></div>`;
+
+    const g = imEditingGrowth;
+    const growthForm = `
+        <form class="inv-form" id="imGrowthForm" onsubmit="event.preventDefault(); imSaveGrowth(this);">
+            <h3 class="mp-sub">${g ? `Correct the measurement of ${escapeHtml(formatLongDate(g.measuredOn))}` : 'Record growth measurements'}</h3>
+            <div class="inv-grid">
+                <div><label class="field-label" for="imGDate">Date measured</label>
+                    <input id="imGDate" class="form-input" type="date" required max="${manilaDay(0)}" value="${escapeAttr(g ? g.measuredOn : manilaDay(0))}"></div>
+                <div><label class="field-label" for="imGWeight">Weight (kg)</label>
+                    <input id="imGWeight" class="form-input" type="number" step="0.01" min="0.1" max="200" value="${g && g.weightKg != null ? g.weightKg : ''}"></div>
+                <div><label class="field-label" for="imGHeight">Length / height (cm)</label>
+                    <input id="imGHeight" class="form-input" type="number" step="0.1" min="20" max="220" value="${g && g.heightCm != null ? g.heightCm : ''}"></div>
+                <div><label class="field-label" for="imGHead">Head circumference (cm)</label>
+                    <input id="imGHead" class="form-input" type="number" step="0.1" min="20" max="70" value="${g && g.headCm != null ? g.headCm : ''}"></div>
+                <div><label class="field-label" for="imGMuac">MUAC (cm)</label>
+                    <input id="imGMuac" class="form-input" type="number" step="0.1" min="5" max="50" value="${g && g.muacCm != null ? g.muacCm : ''}"></div>
+            </div>
+            <label class="field-label" for="imGNotes">Notes (optional)</label>
+            <input id="imGNotes" class="form-input" maxlength="500" value="${escapeAttr(g ? g.notes || '' : '')}">
+            <div class="mp-actions">
+                <button type="submit" class="btn btn-primary inv-btn">${g ? 'Save correction' : 'Save measurements'}</button>
+                ${g ? '<button type="button" class="btn outline-btn inv-btn" onclick="imEditingGrowth = null; imRender()">Cancel</button>' : ''}
+            </div>
+        </form>`;
+
+    const growth = `<h3 class="mp-sub inv-sub">Growth history</h3>
+        <div class="table-responsive"><table class="patient-table">
+            <thead><tr><th scope="col">Date</th><th scope="col">Age</th><th scope="col">Weight</th><th scope="col">Length / height</th><th scope="col">Head</th><th scope="col">MUAC</th><th scope="col">Notes</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody>${imPatient.growth.length ? imPatient.growth.map(x => `
+                <tr>
+                    <td>${invDate(x.measuredOn)}</td>
+                    <td>${escapeHtml(x.ageAtMeasurement || '-')}</td>
+                    <td>${x.weightKg != null ? x.weightKg + ' kg' : '-'}</td>
+                    <td>${x.heightCm != null ? x.heightCm + ' cm' : '-'}</td>
+                    <td>${x.headCm != null ? x.headCm + ' cm' : '-'}</td>
+                    <td>${x.muacCm != null ? x.muacCm + ' cm' : '-'}</td>
+                    <td>${escapeHtml(x.notes || '')}</td>
+                    <td><button type="button" class="user-action-btn reset" onclick="imEditGrowth(${x.id})">Correct</button></td>
+                </tr>`).join('') : '<tr><td colspan="8" class="mp-empty">No measurements recorded.</td></tr>'}</tbody></table></div>`;
+
+    document.getElementById('imDetailBody').innerHTML = summary + doseForm + doses + `<div style="margin-top:22px;"></div>` + growthForm + growth;
+}
+
+function imEditDose(id) {
+    imEditingDose = imPatient.doses.find(x => x.id === id) || null;
+    imRender();
+    document.getElementById('imDoseForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function imEditGrowth(id) {
+    imEditingGrowth = imPatient.growth.find(x => x.id === id) || null;
+    imRender();
+    document.getElementById('imGrowthForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function imSaveDose(form) {
+    const d = imEditingDose;
+    const vaccine = imVaccines.find(v => v.id === Number(pnVal('imVax')));
+    const body = {
+        recordId: imRecordId, vaccineId: Number(pnVal('imVax')), doseNumber: Number(pnVal('imDose')), dateGiven: pnVal('imGiven'),
+        lotNo: pnVal('imLot'), site: pnVal('imSite'), nextDueDate: pnVal('imNext'), notes: pnVal('imNotes'),
+        expectedUpdatedAt: d ? d.updatedAt : null
+    };
+    if (!d) {
+        const ok = await askConfirm({
+            title: 'Save this dose?',
+            message: `${vaccine ? vaccine.name : 'Vaccine'} dose ${body.doseNumber}, given ${formatLongDate(body.dateGiven)}${body.nextDueDate ? `, next due ${formatLongDate(body.nextDueDate)}` : ''}.`,
+            confirmLabel: 'Save dose'
+        });
+        if (!ok) return;
+    }
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try {
+            await invFetch(d ? `/api/immunization/doses/${d.id}` : '/api/immunization/doses', {
+                method: d ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            notify(d ? 'Dose corrected. The earlier version is kept in the history.' : 'Dose saved.', 'success');
+            await openImmunization(imRecordId, true);
+            loadImmunizationDue();
+        } catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+async function imVoidDose(id) {
+    const result = await askConfirm({
+        title: 'Void this dose?',
+        message: 'Use only for a dose entered by mistake. It stays in the list, crossed out, with your reason.',
+        reasons: ['Entered for the wrong patient', 'Entered twice', 'Wrong vaccine'],
+        reasonRequired: true,
+        confirmLabel: 'Void dose',
+        danger: true
+    });
+    if (!result) return;
+    try {
+        await invPost(`/api/immunization/doses/${id}/void`, { reason: result.reason });
+        notify('Dose voided.', 'success');
+        await openImmunization(imRecordId, true);
+        loadImmunizationDue();
+    } catch (err) { notify(err.message, 'error'); }
+}
+
+async function imSaveGrowth(form) {
+    const g = imEditingGrowth;
+    const body = {
+        recordId: imRecordId, measuredOn: pnVal('imGDate'), weightKg: pnNum('imGWeight'), heightCm: pnNum('imGHeight'),
+        headCm: pnNum('imGHead'), muacCm: pnNum('imGMuac'), notes: pnVal('imGNotes'), expectedUpdatedAt: g ? g.updatedAt : null
+    };
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try {
+            await invFetch(g ? `/api/immunization/growth/${g.id}` : '/api/immunization/growth', {
+                method: g ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            notify(g ? 'Measurement corrected.' : 'Measurements saved.', 'success');
+            await openImmunization(imRecordId, true);
+        } catch (err) { notify(err.message, 'error'); }
+    });
 }

@@ -148,6 +148,69 @@ clinic before presenting the request as a guaranteed booking.
 - Instructions typed when dispensing are recorded as written by staff; the
   system does not suggest doses.
 
+## Prenatal care
+
+**Prenatal** in the staff sidebar (Admin, Nurse, Doctor), and **Prenatal
+care** on a patient's profile.
+
+- A **pregnancy record** belongs to the patient through the visit where it
+  was started. The patient's other visits are recognised with the same rule
+  as patient search (last name + first name + birthday). One active pregnancy
+  per patient, even if two staff start one at the same moment.
+- Pregnancy details: LMP, EDD, gravida/para, obstetric history, and a
+  **high-risk flag set by staff with a written reason**. The system never
+  decides risk.
+- **Prenatal visits** (one per day): date, age of gestation, blood pressure,
+  weight, fundal height, fetal heart rate, findings, care given, next visit.
+  A visit is linked to that day's visit record when there is one.
+- Suggestions only: *LMP + 280 days* for the EDD and *weeks/days from the
+  LMP* for the age of gestation are shown with a **Use** button; staff
+  confirm or type their own value.
+- **Registry**: active (or closed) pregnancies with EDD, last visit and next
+  visit; filters for high risk and **follow-up overdue** (the next visit date
+  staff set has passed with no newer visit).
+- **Closing** records the result (delivered: live birth/stillbirth; ended;
+  transferred/moved) and locks the record. Only the Admin can reopen it,
+  with a reason.
+- Every edit, close and reopen keeps the previous version in
+  `clinical_audit` (shared by future health-program modules). Saves made on
+  an outdated screen are refused instead of overwriting.
+- Plausibility checks only catch typos (e.g. BP must look like 110/70, AOG
+  0–45 weeks). Fields and outcome lists should be confirmed against the
+  health center's maternal care forms before real use.
+- Tables: `pregnancy_episodes`, `prenatal_visits`, `clinical_audit`
+  (created on start; SQL with backup/rollback notes in
+  `database/maternal_module.sql`).
+
+## Immunization and growth
+
+**Immunization** in the staff sidebar (Admin, Nurse, Doctor), and
+**Immunization & growth** on a patient's profile.
+
+- **There is no built-in vaccine schedule.** The Admin keeps the **vaccine
+  list** (name as the health center writes it, number of doses in the series,
+  notes) from the schedule the health center actually follows (DOH/EPI as
+  confirmed by the city health office). Vaccines are turned off, never deleted.
+- **Doses**: vaccine, dose number, date given, lot, site, notes and the **next
+  due date entered by staff**. Doses are matched to the child across visits
+  (same rule as patient search) and linked to that day's visit record. The
+  same dose cannot be recorded twice, even by two staff at once. Corrections
+  keep the earlier version in `clinical_audit`; a dose entered by mistake is
+  **voided by the Admin with a reason** and stays visible, crossed out.
+- **Per-child summary**: each vaccine's doses given, series complete, next due
+  and overdue.
+- **Follow-up list**: doses overdue (the next due date has passed and the
+  series is not complete) and due within `Immunization:DueSoonDays`
+  (default 14).
+- **Growth**: dated weight, length/height, head circumference and MUAC, with
+  the child's age at each measurement. No growth standard or nutrition status
+  is calculated.
+- Checks only catch typos (e.g. a dose before the birthday, a next due date
+  on the last dose of a series).
+- Tables: `vaccines`, `immunization_doses`, `growth_measurements` (created
+  on start; SQL with backup/rollback notes in
+  `database/immunization_module.sql`).
+
 ## Sign-in length
 
 A sign-in lasts one shift: `Auth:SessionHours` (default 12, 1 to 24), then
@@ -168,7 +231,7 @@ without `Database=`), default `Server=localhost;Port=3306;User=root;Password=;`.
 Covered: kiosk device key, public queue privacy, role limits, doctor-only
 diagnosis, stale-save protection, rooms and In/Out, My patients isolation,
 Time in records, and inventory (FEFO, stock limits, double submit, parallel
-dispensing, adjust/dispose/reverse permissions, ledger = stock on hand).
+dispensing, adjust/dispose/reverse permissions, ledger = stock on hand), and prenatal care (patient matching, one active pregnancy, validation, audit and stale saves, close/reopen, overdue follow-up), and immunization (Admin-only vaccine list, duplicate and parallel doses, invalid doses, follow-up, void, audit, growth).
 
 ## Queue workflow
 

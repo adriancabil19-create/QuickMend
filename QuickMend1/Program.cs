@@ -302,6 +302,145 @@ using (var scope = app.Services.CreateScope())
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         """);
 
+    // Prenatal care: same SQL as database/maternal_module.sql.
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `clinical_audit` (
+            `id` BIGINT NOT NULL AUTO_INCREMENT,
+            `entity` VARCHAR(40) NOT NULL,
+            `entity_id` BIGINT NOT NULL,
+            `action` VARCHAR(20) NOT NULL,
+            `by_user` VARCHAR(50) NULL,
+            `at` DATETIME NOT NULL,
+            `reason` VARCHAR(255) NULL,
+            `before_json` LONGTEXT NULL,
+            PRIMARY KEY (`id`),
+            KEY `ix_clinical_audit_entity` (`entity`, `entity_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `pregnancy_episodes` (
+            `id` INT NOT NULL AUTO_INCREMENT,
+            `anchor_record_id` INT NOT NULL,
+            `status` VARCHAR(12) NOT NULL DEFAULT 'ACTIVE',
+            `lmp` DATE NULL,
+            `edd` DATE NULL,
+            `gravida` INT NULL,
+            `para` INT NULL,
+            `obstetric_history` VARCHAR(1000) NULL,
+            `high_risk` TINYINT(1) NOT NULL DEFAULT 0,
+            `risk_notes` VARCHAR(1000) NULL,
+            `outcome` VARCHAR(30) NULL,
+            `outcome_date` DATE NULL,
+            `outcome_place` VARCHAR(100) NULL,
+            `attended_by` VARCHAR(100) NULL,
+            `outcome_notes` VARCHAR(1000) NULL,
+            `created_at` DATETIME NOT NULL,
+            `created_by` VARCHAR(50) NULL,
+            `updated_at` DATETIME NOT NULL,
+            `updated_by` VARCHAR(50) NULL,
+            PRIMARY KEY (`id`),
+            KEY `ix_pregnancy_episodes_anchor` (`anchor_record_id`),
+            KEY `ix_pregnancy_episodes_status` (`status`),
+            CONSTRAINT `fk_pregnancy_episodes_record` FOREIGN KEY (`anchor_record_id`) REFERENCES `patient_records` (`id`),
+            CONSTRAINT `ck_pregnancy_episodes_gp` CHECK ((`gravida` IS NULL OR `gravida` BETWEEN 0 AND 30) AND (`para` IS NULL OR `para` BETWEEN 0 AND 30))
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `prenatal_visits` (
+            `id` INT NOT NULL AUTO_INCREMENT,
+            `episode_id` INT NOT NULL,
+            `patient_record_id` INT NULL,
+            `visit_date` DATE NOT NULL,
+            `ga_weeks` INT NULL,
+            `ga_days` INT NULL,
+            `blood_pressure` VARCHAR(10) NULL,
+            `weight_kg` DECIMAL(5,1) NULL,
+            `fundal_height_cm` DECIMAL(4,1) NULL,
+            `fetal_heart_rate` INT NULL,
+            `findings` VARCHAR(1000) NULL,
+            `care_given` VARCHAR(1000) NULL,
+            `next_visit_date` DATE NULL,
+            `created_at` DATETIME NOT NULL,
+            `created_by` VARCHAR(50) NULL,
+            `updated_at` DATETIME NOT NULL,
+            `updated_by` VARCHAR(50) NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `ux_prenatal_visits_episode_date` (`episode_id`, `visit_date`),
+            KEY `ix_prenatal_visits_record` (`patient_record_id`),
+            KEY `ix_prenatal_visits_next` (`next_visit_date`),
+            CONSTRAINT `fk_prenatal_visits_episode` FOREIGN KEY (`episode_id`) REFERENCES `pregnancy_episodes` (`id`),
+            CONSTRAINT `fk_prenatal_visits_record` FOREIGN KEY (`patient_record_id`) REFERENCES `patient_records` (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
+
+    // Child health: same SQL as database/immunization_module.sql.
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `vaccines` (
+            `id` INT NOT NULL AUTO_INCREMENT,
+            `name` VARCHAR(60) NOT NULL,
+            `doses_in_series` INT NOT NULL DEFAULT 1,
+            `notes` VARCHAR(500) NULL,
+            `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+            `created_at` DATETIME NOT NULL,
+            `created_by` VARCHAR(50) NULL,
+            `updated_at` DATETIME NOT NULL,
+            `updated_by` VARCHAR(50) NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `ux_vaccines_name` (`name`),
+            CONSTRAINT `ck_vaccines_doses` CHECK (`doses_in_series` BETWEEN 1 AND 10)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `immunization_doses` (
+            `id` INT NOT NULL AUTO_INCREMENT,
+            `patient_record_id` INT NOT NULL,
+            `vaccine_id` INT NOT NULL,
+            `dose_number` INT NOT NULL,
+            `date_given` DATE NOT NULL,
+            `lot_no` VARCHAR(50) NULL,
+            `site` VARCHAR(30) NULL,
+            `next_due_date` DATE NULL,
+            `notes` VARCHAR(500) NULL,
+            `is_voided` TINYINT(1) NOT NULL DEFAULT 0,
+            `void_reason` VARCHAR(255) NULL,
+            `created_at` DATETIME NOT NULL,
+            `created_by` VARCHAR(50) NULL,
+            `updated_at` DATETIME NOT NULL,
+            `updated_by` VARCHAR(50) NULL,
+            PRIMARY KEY (`id`),
+            KEY `ix_immunization_doses_record` (`patient_record_id`),
+            KEY `ix_immunization_doses_next` (`next_due_date`),
+            CONSTRAINT `fk_immunization_doses_record` FOREIGN KEY (`patient_record_id`) REFERENCES `patient_records` (`id`),
+            CONSTRAINT `fk_immunization_doses_vaccine` FOREIGN KEY (`vaccine_id`) REFERENCES `vaccines` (`id`),
+            CONSTRAINT `ck_immunization_doses_dose` CHECK (`dose_number` BETWEEN 1 AND 10)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `growth_measurements` (
+            `id` INT NOT NULL AUTO_INCREMENT,
+            `patient_record_id` INT NOT NULL,
+            `measured_on` DATE NOT NULL,
+            `weight_kg` DECIMAL(5,2) NULL,
+            `height_cm` DECIMAL(5,1) NULL,
+            `head_cm` DECIMAL(4,1) NULL,
+            `muac_cm` DECIMAL(4,1) NULL,
+            `notes` VARCHAR(500) NULL,
+            `created_at` DATETIME NOT NULL,
+            `created_by` VARCHAR(50) NULL,
+            `updated_at` DATETIME NOT NULL,
+            `updated_by` VARCHAR(50) NULL,
+            PRIMARY KEY (`id`),
+            KEY `ix_growth_measurements_record` (`patient_record_id`),
+            CONSTRAINT `fk_growth_measurements_record` FOREIGN KEY (`patient_record_id`) REFERENCES `patient_records` (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
+
     var requiredColumns = new[]
     {
         (Table: "patient_records", Column: "form_data", Definition: "LONGTEXT NULL"),

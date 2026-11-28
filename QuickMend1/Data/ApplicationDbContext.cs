@@ -18,6 +18,12 @@ namespace QuickMend1.Data
         public DbSet<Medicine> Medicines => Set<Medicine>();
         public DbSet<MedicineBatch> MedicineBatches => Set<MedicineBatch>();
         public DbSet<InventoryTransaction> InventoryTransactions => Set<InventoryTransaction>();
+        public DbSet<PregnancyEpisode> PregnancyEpisodes => Set<PregnancyEpisode>();
+        public DbSet<PrenatalVisit> PrenatalVisits => Set<PrenatalVisit>();
+        public DbSet<ClinicalAudit> ClinicalAudits => Set<ClinicalAudit>();
+        public DbSet<Vaccine> Vaccines => Set<Vaccine>();
+        public DbSet<ImmunizationDose> ImmunizationDoses => Set<ImmunizationDose>();
+        public DbSet<GrowthMeasurement> GrowthMeasurements => Set<GrowthMeasurement>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -136,6 +142,137 @@ namespace QuickMend1.Data
                 e.HasIndex(x => x.PatientRecordId).HasDatabaseName("ix_inventory_tx_patient");
                 e.HasIndex(x => new { x.MedicineId, x.At }).HasDatabaseName("ix_inventory_tx_medicine_at");
                 e.HasIndex(x => x.At).HasDatabaseName("ix_inventory_tx_at");
+            });
+
+            // Prenatal care (same definitions as database/maternal_module.sql).
+            modelBuilder.Entity<ClinicalAudit>(e =>
+            {
+                e.ToTable("clinical_audit");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.Entity).HasColumnName("entity").HasMaxLength(40);
+                e.Property(x => x.EntityId).HasColumnName("entity_id");
+                e.Property(x => x.Action).HasColumnName("action").HasMaxLength(20);
+                e.Property(x => x.By).HasColumnName("by_user").HasMaxLength(50);
+                e.Property(x => x.At).HasColumnName("at");
+                e.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(255);
+                e.Property(x => x.Before).HasColumnName("before_json").HasColumnType("longtext");
+                e.HasIndex(x => new { x.Entity, x.EntityId }).HasDatabaseName("ix_clinical_audit_entity");
+            });
+            modelBuilder.Entity<PregnancyEpisode>(e =>
+            {
+                e.ToTable("pregnancy_episodes", t => t.HasCheckConstraint("ck_pregnancy_episodes_gp",
+                    "(`gravida` IS NULL OR `gravida` BETWEEN 0 AND 30) AND (`para` IS NULL OR `para` BETWEEN 0 AND 30)"));
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.AnchorRecordId).HasColumnName("anchor_record_id");
+                e.Property(x => x.Status).HasColumnName("status").HasMaxLength(12);
+                e.Property(x => x.Lmp).HasColumnName("lmp").HasColumnType("date");
+                e.Property(x => x.Edd).HasColumnName("edd").HasColumnType("date");
+                e.Property(x => x.Gravida).HasColumnName("gravida");
+                e.Property(x => x.Para).HasColumnName("para");
+                e.Property(x => x.ObstetricHistory).HasColumnName("obstetric_history").HasMaxLength(1000);
+                e.Property(x => x.HighRisk).HasColumnName("high_risk");
+                e.Property(x => x.RiskNotes).HasColumnName("risk_notes").HasMaxLength(1000);
+                e.Property(x => x.Outcome).HasColumnName("outcome").HasMaxLength(30);
+                e.Property(x => x.OutcomeDate).HasColumnName("outcome_date").HasColumnType("date");
+                e.Property(x => x.OutcomePlace).HasColumnName("outcome_place").HasMaxLength(100);
+                e.Property(x => x.AttendedBy).HasColumnName("attended_by").HasMaxLength(100);
+                e.Property(x => x.OutcomeNotes).HasColumnName("outcome_notes").HasMaxLength(1000);
+                e.Property(x => x.CreatedAt).HasColumnName("created_at");
+                e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(50);
+                e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+                e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(50);
+                e.HasOne<PatientRecord>().WithMany().HasForeignKey(x => x.AnchorRecordId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_pregnancy_episodes_record");
+                e.HasIndex(x => x.AnchorRecordId).HasDatabaseName("ix_pregnancy_episodes_anchor");
+                e.HasIndex(x => x.Status).HasDatabaseName("ix_pregnancy_episodes_status");
+            });
+            modelBuilder.Entity<PrenatalVisit>(e =>
+            {
+                e.ToTable("prenatal_visits");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.EpisodeId).HasColumnName("episode_id");
+                e.Property(x => x.PatientRecordId).HasColumnName("patient_record_id");
+                e.Property(x => x.VisitDate).HasColumnName("visit_date").HasColumnType("date");
+                e.Property(x => x.GaWeeks).HasColumnName("ga_weeks");
+                e.Property(x => x.GaDays).HasColumnName("ga_days");
+                e.Property(x => x.BloodPressure).HasColumnName("blood_pressure").HasMaxLength(10);
+                e.Property(x => x.WeightKg).HasColumnName("weight_kg").HasColumnType("decimal(5,1)");
+                e.Property(x => x.FundalHeightCm).HasColumnName("fundal_height_cm").HasColumnType("decimal(4,1)");
+                e.Property(x => x.FetalHeartRate).HasColumnName("fetal_heart_rate");
+                e.Property(x => x.Findings).HasColumnName("findings").HasMaxLength(1000);
+                e.Property(x => x.CareGiven).HasColumnName("care_given").HasMaxLength(1000);
+                e.Property(x => x.NextVisitDate).HasColumnName("next_visit_date").HasColumnType("date");
+                e.Property(x => x.CreatedAt).HasColumnName("created_at");
+                e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(50);
+                e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+                e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(50);
+                e.HasOne<PregnancyEpisode>().WithMany().HasForeignKey(x => x.EpisodeId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_prenatal_visits_episode");
+                e.HasOne<PatientRecord>().WithMany().HasForeignKey(x => x.PatientRecordId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_prenatal_visits_record");
+                e.HasIndex(x => new { x.EpisodeId, x.VisitDate }).IsUnique().HasDatabaseName("ux_prenatal_visits_episode_date");
+                e.HasIndex(x => x.PatientRecordId).HasDatabaseName("ix_prenatal_visits_record");
+                e.HasIndex(x => x.NextVisitDate).HasDatabaseName("ix_prenatal_visits_next");
+            });
+
+            // Child health (same definitions as database/immunization_module.sql).
+            modelBuilder.Entity<Vaccine>(e =>
+            {
+                e.ToTable("vaccines", t => t.HasCheckConstraint("ck_vaccines_doses", "`doses_in_series` BETWEEN 1 AND 10"));
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.Name).HasColumnName("name").HasMaxLength(60);
+                e.Property(x => x.DosesInSeries).HasColumnName("doses_in_series");
+                e.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(500);
+                e.Property(x => x.IsActive).HasColumnName("is_active");
+                e.Property(x => x.CreatedAt).HasColumnName("created_at");
+                e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(50);
+                e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+                e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(50);
+                e.HasIndex(x => x.Name).IsUnique().HasDatabaseName("ux_vaccines_name");
+            });
+            modelBuilder.Entity<ImmunizationDose>(e =>
+            {
+                e.ToTable("immunization_doses", t => t.HasCheckConstraint("ck_immunization_doses_dose", "`dose_number` BETWEEN 1 AND 10"));
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.PatientRecordId).HasColumnName("patient_record_id");
+                e.Property(x => x.VaccineId).HasColumnName("vaccine_id");
+                e.Property(x => x.DoseNumber).HasColumnName("dose_number");
+                e.Property(x => x.DateGiven).HasColumnName("date_given").HasColumnType("date");
+                e.Property(x => x.LotNo).HasColumnName("lot_no").HasMaxLength(50);
+                e.Property(x => x.Site).HasColumnName("site").HasMaxLength(30);
+                e.Property(x => x.NextDueDate).HasColumnName("next_due_date").HasColumnType("date");
+                e.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(500);
+                e.Property(x => x.IsVoided).HasColumnName("is_voided");
+                e.Property(x => x.VoidReason).HasColumnName("void_reason").HasMaxLength(255);
+                e.Property(x => x.CreatedAt).HasColumnName("created_at");
+                e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(50);
+                e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+                e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(50);
+                e.HasOne<PatientRecord>().WithMany().HasForeignKey(x => x.PatientRecordId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_immunization_doses_record");
+                e.HasOne<Vaccine>().WithMany().HasForeignKey(x => x.VaccineId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_immunization_doses_vaccine");
+                e.HasIndex(x => x.PatientRecordId).HasDatabaseName("ix_immunization_doses_record");
+                e.HasIndex(x => x.NextDueDate).HasDatabaseName("ix_immunization_doses_next");
+            });
+            modelBuilder.Entity<GrowthMeasurement>(e =>
+            {
+                e.ToTable("growth_measurements");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.PatientRecordId).HasColumnName("patient_record_id");
+                e.Property(x => x.MeasuredOn).HasColumnName("measured_on").HasColumnType("date");
+                e.Property(x => x.WeightKg).HasColumnName("weight_kg").HasColumnType("decimal(5,2)");
+                e.Property(x => x.HeightCm).HasColumnName("height_cm").HasColumnType("decimal(5,1)");
+                e.Property(x => x.HeadCm).HasColumnName("head_cm").HasColumnType("decimal(4,1)");
+                e.Property(x => x.MuacCm).HasColumnName("muac_cm").HasColumnType("decimal(4,1)");
+                e.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(500);
+                e.Property(x => x.CreatedAt).HasColumnName("created_at");
+                e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(50);
+                e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+                e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(50);
+                e.HasOne<PatientRecord>().WithMany().HasForeignKey(x => x.PatientRecordId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_growth_measurements_record");
+                e.HasIndex(x => x.PatientRecordId).HasDatabaseName("ix_growth_measurements_record");
             });
 
             modelBuilder.Entity<StaffDutyLog>(e =>

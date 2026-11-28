@@ -286,10 +286,10 @@ namespace QuickMend1.Controllers
         // mobile number must match. The same name with a different
         // birthday is a different person and is flagged, never merged.
         // ------------------------------------------------------------
-        private static string Norm(string? v) =>
+        internal static string Norm(string? v) =>
             string.Join(' ', (v ?? "").Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
-        private static string PatientKey(PatientRecord r)
+        internal static string PatientKey(PatientRecord r)
         {
             var name = Norm(r.LastName) + "|" + Norm(r.FirstName);
             if (!string.IsNullOrWhiteSpace(r.Bday)) return name + "|dob:" + r.Bday!.Trim();
@@ -297,7 +297,7 @@ namespace QuickMend1.Controllers
             return name + (phone.Length > 0 ? "|tel:" + phone : "|rec:" + r.Id);
         }
 
-        private static int? AgeOf(PatientRecord r)
+        internal static int? AgeOf(PatientRecord r)
         {
             if (DateTime.TryParseExact(r.Bday, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var b))
             {

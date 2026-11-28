@@ -259,6 +259,16 @@
                         <span class="menu-text">Medicines</span>
                     </button>
 
+                    <button type="button" class="menu-item" id="nav-prenatal" onclick="switchTab('prenatal')" style="display:none;">
+                        <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M9 21v-6l-1-4a4 4 0 0 1 4-3"/><path d="M12 8a5 5 0 0 1 4 6l-1 2v5"/></svg></span>
+                        <span class="menu-text">Prenatal</span>
+                    </button>
+
+                    <button type="button" class="menu-item" id="nav-immunization" onclick="switchTab('immunization')" style="display:none;">
+                        <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 2l4 4M17 7l3-3M19 9l-8 8-4 1 1-4 8-8z"/><path d="M14 6l4 4M7 17l-4 4"/></svg></span>
+                        <span class="menu-text">Immunization</span>
+                    </button>
+
                     <button type="button" class="menu-item" id="nav-queue" onclick="switchTab('queue')">
                         <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="7" r="2.5"/><path d="M3 20v-2a4 4 0 0 1 8 0v2M13 20v-2a4 4 0 0 1 8 0v2"/></svg></span>
                         <span class="menu-text">Queue</span>
@@ -359,6 +369,119 @@
                                     </tbody>
                                 </table>
                             </div>
+                        </section>
+                    </div>
+
+                    <!-- Child health: immunization and growth (Admin, Nurse, Doctor). -->
+                    <div id="tab-immunization" style="display: none; padding: 20px;">
+                        <div class="inv-summary" id="imSummary" aria-live="polite"></div>
+
+                        <section class="records-card inv-card" id="imDueCard" aria-labelledby="imDueTitle">
+                            <div class="inv-head">
+                                <h2 id="imDueTitle" class="mp-section-title">Doses due and overdue</h2>
+                                <div class="inv-tools">
+                                    <label class="visually-hidden" for="imSearch">Search patient</label>
+                                    <input type="search" id="imSearch" class="form-input inv-search" placeholder="Search patient name" maxlength="100">
+                                    <label class="inv-check"><input type="checkbox" id="imOverdueOnly"> Overdue only</label>
+                                </div>
+                            </div>
+                            <p class="field-help" style="margin-top:0;">Based on the next due date staff entered with each dose. To record a dose, open the patient's profile and choose <strong>Immunization &amp; growth</strong>.</p>
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead><tr><th scope="col">Patient</th><th scope="col">Dose due</th><th scope="col">Due date</th><th scope="col">Last given</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+                                    <tbody id="imDueBody"><tr><td colspan="5" class="mp-empty">Loading…</td></tr></tbody>
+                                </table>
+                            </div>
+                        </section>
+
+                        <section class="records-card inv-card" id="imDetail" hidden aria-labelledby="imDetailTitle">
+                            <div class="inv-head">
+                                <div>
+                                    <h2 id="imDetailTitle" class="mp-section-title" style="margin-bottom:2px;"></h2>
+                                    <p class="mp-room-sub" id="imDetailSub"></p>
+                                </div>
+                                <div class="inv-tools">
+                                    <button type="button" class="btn outline-btn inv-btn" onclick="imOpenProfile()">Patient profile</button>
+                                    <button type="button" class="btn outline-btn inv-btn" onclick="imClose()">Close</button>
+                                </div>
+                            </div>
+                            <div id="imDetailBody"></div>
+                        </section>
+
+                        <section class="records-card inv-card" aria-labelledby="imVaxTitle">
+                            <div class="inv-head">
+                                <div>
+                                    <h2 id="imVaxTitle" class="mp-section-title" style="margin-bottom:2px;">Vaccine list</h2>
+                                    <p class="mp-room-sub">The vaccines the health center gives, as set by the Admin. The system has no built-in schedule.</p>
+                                </div>
+                                <div class="inv-tools">
+                                    <label class="inv-check"><input type="checkbox" id="imShowInactive"> Show turned-off</label>
+                                    <button type="button" class="btn btn-primary inv-btn" id="imAddVaxBtn" onclick="imVaccineForm(null)" hidden>Add vaccine</button>
+                                </div>
+                            </div>
+                            <div id="imVaxFormWrap"></div>
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead><tr><th scope="col">Vaccine</th><th scope="col">Doses in series</th><th scope="col">Notes</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+                                    <tbody id="imVaxBody"></tbody>
+                                </table>
+                            </div>
+                        </section>
+                    </div>
+
+                    <!-- Prenatal care (Admin, Nurse, Doctor). -->
+                    <div id="tab-prenatal" style="display: none; padding: 20px;">
+                        <div class="inv-summary" id="pnSummary" aria-live="polite"></div>
+
+                        <section class="records-card inv-card" id="pnListCard" aria-labelledby="pnListTitle">
+                            <div class="inv-head">
+                                <h2 id="pnListTitle" class="mp-section-title">Pregnancy registry</h2>
+                                <div class="inv-tools">
+                                    <label class="visually-hidden" for="pnSearch">Search patient</label>
+                                    <input type="search" id="pnSearch" class="form-input inv-search" placeholder="Search patient name" maxlength="100">
+                                    <label class="visually-hidden" for="pnStatus">Status</label>
+                                    <select id="pnStatus" class="form-input pn-select">
+                                        <option value="ACTIVE">Active</option>
+                                        <option value="DELIVERED">Delivered</option>
+                                        <option value="ENDED">Ended</option>
+                                        <option value="TRANSFERRED">Transferred</option>
+                                        <option value="ALL">All</option>
+                                    </select>
+                                    <label class="inv-check"><input type="checkbox" id="pnHighRisk"> High risk only</label>
+                                    <label class="inv-check"><input type="checkbox" id="pnOverdue"> Follow-up overdue only</label>
+                                </div>
+                            </div>
+                            <p class="field-help" style="margin-top:0;">To start a prenatal record, open the patient's profile (Patient records or My patients) and choose <strong>Prenatal care</strong>.</p>
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Patient</th>
+                                            <th scope="col">G / P</th>
+                                            <th scope="col">EDD</th>
+                                            <th scope="col">Last visit</th>
+                                            <th scope="col">Next visit</th>
+                                            <th scope="col">Visits</th>
+                                            <th scope="col"><span class="visually-hidden">Actions</span></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="pnBody"><tr><td colspan="7" class="mp-empty">Loading…</td></tr></tbody>
+                                </table>
+                            </div>
+                        </section>
+
+                        <section class="records-card inv-card" id="pnDetail" hidden aria-labelledby="pnDetailTitle">
+                            <div class="inv-head">
+                                <div>
+                                    <h2 id="pnDetailTitle" class="mp-section-title" style="margin-bottom:2px;"></h2>
+                                    <p class="mp-room-sub" id="pnDetailSub"></p>
+                                </div>
+                                <div class="inv-tools">
+                                    <button type="button" class="btn outline-btn inv-btn" id="pnProfileBtn" onclick="pnOpenProfile()">Patient profile</button>
+                                    <button type="button" class="btn outline-btn inv-btn" onclick="pnClose()">Close</button>
+                                </div>
+                            </div>
+                            <div id="pnDetailBody"></div>
                         </section>
                     </div>
 
@@ -990,6 +1113,12 @@
 
                                         <button type="button" class="profile-form-link" onclick="switchTabFromProfile('childhealth')">
                                             • Child Health Record <span id="childFormStatus"></span>
+                                        </button>
+                                        <button type="button" class="profile-form-link" onclick="prenatalForProfile()">
+                                            • Prenatal care
+                                        </button>
+                                        <button type="button" class="profile-form-link" onclick="immunizationForProfile()">
+                                            • Immunization &amp; growth
                                         </button>
                                         <button type="button" class="profile-form-link" onclick="dispenseForProfile()">
                                             • Dispense medicine
