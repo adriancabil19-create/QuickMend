@@ -10,6 +10,7 @@ QuickMend/
 |-- database/
 |   |-- quickmend_schema.sql
 |   `-- schema_records_update.sql
+|-- QuickMendKiosk/        Walk-in kiosk app (.exe, silent ticket printing)
 |-- QuickMendMonitor/      Separate display-only queue monitor service
 `-- QuickMend1/
     |-- Controllers/       HTTP and API endpoints
@@ -71,11 +72,13 @@ schema upgrades.
 
 ## Registration types
 
-- **I'm at the clinic** creates a same-day walk-in queue ticket. This only
-  works on the clinic's **registration kiosk**: a PC or tablet signed in with
-  a staff account whose role is **Kiosk** (create it under Staff accounts).
-  On any other device the button tells the patient to use the kiosk, so
-  nobody can take a place in line from home. The kiosk shows only the
+- **I'm at the clinic** creates a same-day walk-in queue ticket. It is only
+  offered in the **QuickMend Kiosk app** (see below), which has no login and
+  never shows a staff dashboard. The kiosk also offers "Plan a visit", so a
+  patient can book another day when today's walk-ins are full. The hosted
+  website is for **online registration only**: in any browser it shows
+  "Plan a visit" and a note pointing walk-in patients to the kiosk. Staff sign
+  in on the website. The kiosk shows only the
   patient screens, clears a half-filled form after 2 minutes, and is turned
   off from the small link under the card.
 - **Plan a future visit** submits a request for a visit **date**. The
@@ -191,32 +194,87 @@ used by **CALL NEXT**; it does not display patient names or reasons.
 The Docker image sets `TZ=Asia/Manila` so "today" and ticket times follow
 Philippine time on hosts that run in UTC (such as Railway).
 
-## Kiosk ticket printer
+## Walk-in kiosk app (QuickMend Kiosk)
 
-Walk-in and appointment slips are printed from the kiosk browser
-(`printQueueTicket` in `wwwroot/js/site.js`) as a 58 mm HTML page, so the
-printer must be attached to the kiosk PC, not the server.
+Registration has two channels that share the same server and queue:
 
-1. Install the Xprinter receipt driver (the OC-58IIH is an XP-58IIH-class
-   printer; driver from the XP-58IIH page on xprintertech.com). Choose the
-   58 mm / XP-58 model and the printer's USB port (e.g. `USB004`). Do not use
-   "Generic / Text Only": it drops the large queue number and formatting.
-2. In **Printing Preferences**, set the paper size to the 58 mm roll
-   (continuous) size. A Letter/A4 page size causes a long blank feed after
-   every ticket.
-3. Make it the Windows default printer and turn off
-   "Let Windows manage my default printer".
-4. Start the browser in kiosk mode with silent printing (close other browser
-   windows first, or the flag is ignored):
+- **Website**: patients book **online appointments** ("Plan a visit"). The
+  public site does not offer walk-in registration.
+- **QuickMend Kiosk** (`QuickMendKiosk/`, Windows `.exe`): the clinic's
+  walk-in registration screen. It opens the QuickMend site full screen in an
+  embedded Edge (WebView2) window and prints each walk-in ticket straight to
+  the thermal printer, with no print dialog.
 
-```text
-msedge.exe --kiosk http://<server>/ --edge-kiosk-type=fullscreen --kiosk-printing
+The kiosk app has **no login**. It proves it is the clinic's kiosk with a
+secret **device key**: the app adds it (header `X-QuickMend-Kiosk-Key`) to its
+requests to the QuickMend API, and the server accepts walk-in tickets only
+from requests carrying that key (or from signed-in Receptionist/Admin/Kiosk
+staff accounts). Without the key, anyone on the internet could take a place
+in the walk-in line. Staff turn the kiosk off by closing the app.
+
+Set the same key in both places:
+
+- Server (Railway variable): `Kiosk__DeviceKey=<key>` (at least 32 characters)
+- Kiosk app: `"DeviceKey": "<key>"` in `kiosk.json`
+
+To change the key, set a new one on the server and in `kiosk.json`.
+
+### Build
+
+```powershell
+dotnet publish .\QuickMendKiosk\QuickMendKiosk.csproj -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+  -o .\dist\QuickMendKiosk
 ```
 
-5. Sign that browser in with a **Kiosk** account.
+Copy `QuickMendKiosk.exe` and `kiosk.json` to the kiosk PC. No .NET install
+is needed; the Microsoft Edge WebView2 Runtime is required (built into
+Windows 11).
 
-The time printed on a slip is the ticket's server `CreatedAt` (clinic time,
-Asia/Manila), so reprints show the original issue time.
+### Configure (`kiosk.json`, next to the .exe)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Url` | `https://quickmend-production.up.railway.app/` | QuickMend site to open |
+| `PrinterName` | `OC-58IIH` | Windows printer that receives tickets |
+| `PaperWidthMm` | `48` | Printable width (58 mm roll = 48 mm) |
+| `Fullscreen` | `true` | `false` = normal test window that can be moved and closed |
+| `DeviceKey` | | Kiosk device key (same as `Kiosk__DeviceKey` on the server). Paste it once in plain text; on first start the app encrypts it for this Windows user (saved back as `dpapi:...`). Paste it again after copying `kiosk.json` to another PC. |
+
+Print steps are logged to `%LOCALAPPDATA%\QuickMendKioskApp\kiosk.log`
+(steps and results only, no patient data).
+
+### Testing on a laptop
+
+`dist/QuickMendKiosk/` holds `QuickMendKiosk.exe` and `kiosk.json`. For
+testing, `kiosk.json` points at the hosted site with `"Fullscreen": false`
+(normal window). Set the same `DeviceKey` on the server, then start the app. To test against a local server instead, run the web app
+(`dotnet run --project .\QuickMend1\QuickMend1.csproj`) and set `Url` to
+`http://localhost:5232/`.
+
+For the clinic PC, set `"Fullscreen": true`.
+
+### Ticket printer (OC-58IIH, 57 x 50 mm roll)
+
+1. Install the Xprinter receipt driver (the OC-58IIH is an XP-58IIH-class
+   printer; driver from the XP-58IIH page on xprintertech.com).
+2. Add the printer with the **Xprinter XP-58** driver on its USB port and name
+   it `OC-58IIH` (or set `PrinterName` to its name).
+3. Test it: `QuickMendKiosk.exe --test-print` prints a sample ticket.
+
+The app sizes each page to the ticket's height, so the roll does not feed a
+long blank strip. The time printed on a ticket is the server's `CreatedAt`
+(clinic time, Asia/Manila), so reprints show the original issue time.
+
+### Use
+
+- Start `QuickMendKiosk.exe`. It shows patient registration only (walk-in
+  and online); nobody signs in.
+- To start it with Windows, put a shortcut to the .exe in `shell:startup`.
+- Staff close the app with **Ctrl+Shift+Q** (or Alt+F4) and confirm.
+  **F5** reloads. If the server cannot be reached the app shows a
+  "Connecting…" screen and retries every 10 seconds.
+
 
 ## Railway deployment (demo)
 

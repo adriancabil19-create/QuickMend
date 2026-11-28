@@ -134,6 +134,18 @@ function resetAllData() {
 }
 
 // --- THERMAL PRINTER LOGIC ---
+// The QuickMend Kiosk desktop app (WebView2) exposes chrome.webview; it
+// prints slips silently and reports back if the printer failed.
+const kioskHost = (window.chrome && window.chrome.webview) || null;
+if (kioskHost) {
+    kioskHost.addEventListener('message', e => {
+        const m = e.data;
+        if (m && m.type === 'printResult' && !m.ok) {
+            notify('Your number could not be printed. Please show this screen to the receptionist.', 'error');
+        }
+    });
+}
+
 // appointment: { date, time?, confirmed? } for online tickets.
 // note: extra line under the number (e.g. "Patients ahead of you: 3").
 // issuedAt: the ticket's server createdAt, so the slip (and any reprint)
@@ -144,17 +156,6 @@ function resetAllData() {
 // Windows default printer, and the browser started with --kiosk-printing so
 // tickets print without a dialog.
 function printQueueTicket(queueNumber, type, appointment = null, note = null, issuedAt = null) {
-    let iframe = document.getElementById('printFrame');
-    if (!iframe) {
-        iframe = document.createElement('iframe');
-        iframe.id = 'printFrame';
-        iframe.style.position = 'fixed';
-        iframe.style.width = '0';
-        iframe.style.height = '0';
-        iframe.style.border = 'none';
-        document.body.appendChild(iframe);
-    }
-
     // NOTE: "long blank feed after the ticket" on a thermal printer is
     // almost always the Windows printer driver's paper size being set to
     // Letter/A4 instead of a roll/continuous size - fix that in the
@@ -204,6 +205,25 @@ function printQueueTicket(queueNumber, type, appointment = null, note = null, is
             </body>
         </html>
     `;
+
+    // Inside the QuickMend Kiosk app the app prints the slip itself, straight
+    // to the ticket printer with no dialog. In a normal browser it falls back
+    // to the browser's print dialog.
+    if (kioskHost) {
+        kioskHost.postMessage({ type: 'printTicket', html: receiptHtml });
+        return;
+    }
+
+    let iframe = document.getElementById('printFrame');
+    if (!iframe) {
+        iframe = document.createElement('iframe');
+        iframe.id = 'printFrame';
+        iframe.style.position = 'fixed';
+        iframe.style.width = '0';
+        iframe.style.height = '0';
+        iframe.style.border = 'none';
+        document.body.appendChild(iframe);
+    }
 
     const doc = iframe.contentWindow.document;
     doc.open();
@@ -256,27 +276,39 @@ function showChoices() {
     applyKioskUI();
 }
 
-// Walk-in tickets prove the patient is at the clinic, so they can only be
-// created on the clinic's signed-in kiosk (or by the receptionist). On any
-// other device, "I'm at the clinic" explains where the kiosk is instead.
-function isKiosk() { return !!currentUser && currentUser.role === 'Kiosk'; }
+// Walk-in tickets prove the patient is at the clinic, so they are only taken
+// in the clinic's QuickMend Kiosk app. The app has no login: it identifies
+// itself to the server with a kiosk device key it adds to every API request.
+// The hosted website offers online appointments only; the walk-in choice is
+// never shown in a normal browser.
+// Kiosk mode = inside the kiosk app (or a browser signed in with a Kiosk
+// account): patient screens only, auto-reset, no dashboard, no idle lock.
+function isKiosk() { return !!kioskHost || (!!currentUser && currentUser.role === 'Kiosk'); }
 
 function applyKioskUI() {
     document.body.classList.toggle('kiosk-mode', isKiosk());
+    // Walk-in registration lives only in the QuickMend Kiosk app; the hosted
+    // website (any browser, any account) offers online appointments only.
+    const canWalkIn = !!kioskHost;
+    const walkIn = document.getElementById('walkInChoice');
+    if (walkIn) walkIn.hidden = !canWalkIn;
     const note = document.getElementById('walkInKioskNote');
-    if (note) note.hidden = true;
+    if (note) note.hidden = canWalkIn;
+    // The kiosk app has no sign-in at all and is turned off by closing it,
+    // so neither "Staff sign-in" nor "Turn off" is shown there.
     const exit = document.getElementById('kioskExit');
-    if (exit) exit.hidden = !isKiosk();
+    if (exit) exit.hidden = !isKiosk() || !!kioskHost;
     const staffLink = document.getElementById('staffAccess');
     if (staffLink) staffLink.hidden = isKiosk();
 }
 
+// The kiosk app is the registration screen only. Staff sign in on the
+// QuickMend website; a session that somehow exists in the app is ended.
+const KIOSK_APP_ONLY_MESSAGE = 'Staff sign-in is not available on the registration kiosk. Use the QuickMend website.';
+function isWrongAccountForKioskApp(user) { return !!kioskHost && !!user; }
+
 function showWalkInForm() {
-    if (!isKiosk() && !canControlQueue()) {
-        const note = document.getElementById('walkInKioskNote');
-        if (note) { note.hidden = false; note.focus(); }
-        return;
-    }
+    if (!kioskHost) { showChoices(); return; }
     hideAll();
     document.getElementById('portalWrapper').style.display = 'flex';
     document.getElementById('walkInFormState').style.display = 'block';
@@ -351,7 +383,8 @@ function applyRoleVisibility(role) {
 
 function showDashboard() {
     // The kiosk account has no dashboard: it is the patient screen.
-    if (isKiosk()) { showChoices(); return; }
+    // Inside the kiosk app nobody gets a dashboard.
+    if (isKiosk() || kioskHost) { showChoices(); return; }
     hideAll();
     setText('dashHeaderDate', new Date().toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }));
     document.getElementById('dashboardState').style.display = 'flex';
@@ -446,7 +479,13 @@ async function checkExistingSession() {
     try {
         const res = await fetch('/api/auth/me');
         if (res.status === 204 || !res.ok) { applyKioskUI(); return; }
-        currentUser = await res.json();
+        const user = await res.json();
+        if (isWrongAccountForKioskApp(user)) {
+            await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+            showChoices();
+            return;
+        }
+        currentUser = user;
         showDashboard();
     } catch (err) {
         console.error(err);
@@ -1945,7 +1984,14 @@ document.addEventListener("DOMContentLoaded", function () {
                         document.getElementById('adminPass').select();
                         return;
                     }
-                    currentUser = await res.json();
+                    const user = await res.json();
+                    if (isWrongAccountForKioskApp(user)) {
+                        try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (err) { console.error(err); }
+                        if (errorEl) errorEl.textContent = KIOSK_APP_ONLY_MESSAGE; else notify(KIOSK_APP_ONLY_MESSAGE, 'error');
+                        document.getElementById('adminPass').value = '';
+                        return;
+                    }
+                    currentUser = user;
                     document.getElementById('adminLoginForm').reset();
                     showDashboard();
                 } catch (err) {

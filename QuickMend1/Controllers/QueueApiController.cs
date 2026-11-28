@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using MySqlConnector;
 using QuickMend1.Data;
 using QuickMend1.Models;
+using QuickMend1.Services;
 using System.Globalization;
 
 namespace QuickMend1.Controllers
@@ -274,19 +275,21 @@ namespace QuickMend1.Controllers
             return age < 0 ? null : age.ToString();
         }
 
-        // Walk-ins can only be registered from the clinic's signed-in kiosk
-        // (or by the receptionist). An anonymous phone at home cannot take a
-        // place in today's line before the patient has arrived.
-        // (The class-level Admin,Receptionist rule would also block the Kiosk
-        // role, so the role check is done here explicitly.)
+        // Walk-ins can only be registered from the clinic's kiosk app (which
+        // sends the kiosk device key, see Services/KioskDevice) or by signed-in
+        // staff (Kiosk/Receptionist/Admin). An anonymous phone at home cannot
+        // take a place in today's line before the patient has arrived.
+        // (The class-level Admin,Receptionist rule would also block the kiosk,
+        // so the check is done here explicitly.)
         [HttpPost("walkin")]
         [AllowAnonymous]
         [EnableRateLimiting("register")]
         public async Task<IActionResult> AddWalkIn([FromBody] NewTicketRequest req)
         {
-            if (User.Identity?.IsAuthenticated != true)
+            var fromKiosk = KioskDevice.IsKioskDevice(HttpContext);
+            if (!fromKiosk && User.Identity?.IsAuthenticated != true)
                 return Unauthorized(new { error = "Walk-in tickets can only be taken on the clinic's registration kiosk." });
-            if (!(User.IsInRole("Kiosk") || User.IsInRole("Receptionist") || User.IsInRole("Admin")))
+            if (!fromKiosk && !(User.IsInRole("Kiosk") || User.IsInRole("Receptionist") || User.IsInRole("Admin")))
                 return StatusCode(StatusCodes.Status403Forbidden, new { error = "This account cannot register walk-in patients." });
             var invalid = ValidateRegistration(req);
             if (invalid != null) return BadRequest(new { error = invalid });
@@ -442,7 +445,7 @@ namespace QuickMend1.Controllers
 
             await _db.SaveChangesAsync();
             _db.QueueTicketEvents.Add(NewEvent(ticket, "register", null, ticket.Status,
-                User.Identity?.IsAuthenticated == true ? CurrentUser : "patient", now,
+                User.Identity?.IsAuthenticated == true ? CurrentUser : (KioskDevice.IsKioskDevice(HttpContext) ? "kiosk" : "patient"), now,
                 PriorityCategories.Contains(category) ? $"Claims {category} priority (not yet verified)" : null));
             await _db.SaveChangesAsync();
             await tx.CommitAsync();

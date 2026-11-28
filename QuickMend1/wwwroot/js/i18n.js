@@ -13,7 +13,7 @@
         ['.choice-btn-walkin span', 'Pumila para sa araw na ito at kunin ang iyong numero.'],
         ['#choiceState .choice-btn:not(.choice-btn-walkin)', 'Magplano ng pagbisita'],
         ['#choiceState .choice-btn:not(.choice-btn-walkin) span', 'Pumili ng araw. Tatawagan ka ng receptionist para pagkasunduan ang oras.'],
-        ['#walkInKioskNote', 'Para makapila ngayong araw, gamitin ang registration screen sa reception desk o magtanong sa receptionist. Tinitiyak nito na ang lahat ng nakapila ay nasa klinika na.'],
+        ['#walkInKioskNote', 'Nasa klinika na? Kunin ang iyong numero sa registration kiosk malapit sa reception desk.'],
         ['[data-i18n="walkInTitle"]', 'Pumila ngayong araw'],
         ['[data-i18n="onlineTitle"]', 'Magplano ng pagbisita'],
         ['[data-i18n="onlineNotice"]', 'Ito ay kahilingan pa lamang, hindi pa appointment. Tatawagan ka ng receptionist sa numerong ibibigay mo para pagkasunduan ang oras. Sa araw ng pagbisita, mag-check in sa reception desk pagdating mo.'],

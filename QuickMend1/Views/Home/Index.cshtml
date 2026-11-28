@@ -26,18 +26,17 @@
                     <h1 class="brand-name">QuickMend</h1>
                     <h2 class="prompt-text">How can we help you today?</h2>
                     <div class="button-group">
-                        <button type="button" class="btn choice-btn choice-btn-walkin" onclick="showWalkInForm()">
+                        <button type="button" id="walkInChoice" class="btn choice-btn choice-btn-walkin" onclick="showWalkInForm()" hidden>
                             I’m at the clinic now
                             <span>Join today’s line and get your number.</span>
                         </button>
-                        <p id="walkInKioskNote" class="kiosk-note" tabindex="-1" role="status" hidden>
-                            To join today’s line, please use the registration screen at the reception desk, or ask the receptionist.
-                            This makes sure everyone in line is already at the clinic.
-                        </p>
                         <button type="button" class="btn choice-btn" onclick="showOnlineForm()">
                             Plan a visit
                             <span>Choose a day. The receptionist will call you to agree on a time.</span>
                         </button>
+                        <p id="walkInKioskNote" class="kiosk-note">
+                            Already at the clinic? Get your number at the registration kiosk near the reception desk.
+                        </p>
                     </div>
                 </div>
 
@@ -191,7 +190,7 @@
                         <p id="adminLoginError" class="form-error" role="alert"></p>
                         <button type="submit" class="btn primary-btn registration-submit">Sign in</button>
                     </form>
-                    <p class="form-hint">Signing in the registration kiosk? Use the kiosk account; the screen then shows only patient registration.</p>
+                    <p class="form-hint">Setting up the walk-in kiosk? Sign in inside the QuickMend Kiosk app with the Kiosk account.</p>
                     <button type="button" class="back-link" onclick="showWelcome()">← Back</button>
                 </div>
             </div>

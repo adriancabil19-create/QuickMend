@@ -52,11 +52,12 @@ builder.Services.AddRateLimiter(options =>
                 AutoReplenishment = true
             }));
     // Anonymous online visit requests: a few per device, so a script
-    // cannot bury the real requests. Signed-in staff and kiosks are
-    // limited per account instead, generously.
+    // cannot bury the real requests. Signed-in staff and the kiosk app
+    // (device key) are limited per account/kiosk instead, generously.
     options.AddPolicy("register", context =>
     {
-        var user = context.User.Identity?.IsAuthenticated == true ? context.User.Identity.Name : null;
+        var user = context.User.Identity?.IsAuthenticated == true ? context.User.Identity.Name
+            : QuickMend1.Services.KioskDevice.IsKioskDevice(context) ? "#kiosk-device" : null;
         return user != null
             ? RateLimitPartition.GetFixedWindowLimiter("user:" + user, _ => new FixedWindowRateLimiterOptions
             {
