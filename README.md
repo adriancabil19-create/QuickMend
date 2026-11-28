@@ -211,6 +211,61 @@ care** on a patient's profile.
   on start; SQL with backup/rollback notes in
   `database/immunization_module.sql`).
 
+## NCD monitoring (hypertension, diabetes)
+
+**NCD monitoring** in the staff sidebar (Admin, Nurse, Doctor), and **NCD
+monitoring (BP / glucose)** on a patient's profile.
+
+- **Monitoring is not a diagnosis.** Following a patient for hypertension or
+  diabetes starts as *Monitoring (not a diagnosis)*. Only a **doctor's
+  assessment**, with a written basis, sets *Confirmed by doctor* or *Ruled
+  out by doctor* (or back to monitoring). Nurses and the Admin cannot.
+- **Readings are stored as measured and never labelled** (no "high" or
+  "normal"): blood pressure (systolic/diastolic, pulse) or blood glucose with
+  its unit (mg/dL or mmol/L) and when it was taken (fasting, random, after a
+  meal), with date and time. Checks only catch typos (e.g. diastolic higher
+  than systolic, a value impossible for the unit, a time in the future).
+- Per condition: relevant history, current medicines as reported/recorded,
+  next follow-up (set by staff), referral status with where the patient was
+  referred. One active entry per patient and condition, even if two staff
+  start one at once.
+- **Stop follow-up** (moved away, followed elsewhere, declined, died) with a
+  reason; **resume** returns it to the status it had (a confirmed diagnosis
+  stays confirmed).
+- Corrections keep the earlier version in `clinical_audit`; a reading entered
+  by mistake is **voided by the Admin with a reason** and stays visible.
+- **Registry**: each followed patient with the latest BP and glucose, next
+  follow-up (overdue when the date has passed) and referral, with filters.
+- Tables: `ncd_conditions`, `ncd_readings` (created on start; SQL with
+  backup/rollback notes in `database/ncd_module.sql`).
+
+## Referrals
+
+**Referrals** in the staff sidebar (Admin, Nurse, Doctor), and **Refer
+patient** on a patient's profile.
+
+- A referral is made from the patient's visit record: date, receiving
+  facility (and address), **urgency chosen by staff** (routine, urgent,
+  emergency), reason, clinical summary and transport/companion notes. The
+  clinical summary starts from the profile's chief complaint, vital signs and
+  assessment, and staff edit it freely.
+- **Print referral slip** (A4): Buaya Health Center header, patient details,
+  reason and summary, signature lines, and a **return slip** below a cut line
+  for the receiving facility to fill in and send back with the patient.
+- Status: **Waiting for feedback** → **Feedback received** (date, from whom,
+  outcome as reported, return visit here) → **Closed**; or **Cancelled** with
+  a reason while still pending. A pending referral can be edited; closing
+  without feedback needs a reason.
+- The list shows open referrals with filters (status, urgency, search) and
+  flags referrals with **no feedback after `Referrals:FeedbackOverdueDays`**
+  (default 14). Counts: waiting, feedback overdue, urgent/emergency pending,
+  return visits due, referred this month.
+- Every edit, feedback, close and cancel keeps the previous version in
+  `clinical_audit`; saves from an outdated screen are refused; a form sent
+  twice creates one referral.
+- Table: `referrals` (created on start; SQL with backup/rollback notes in
+  `database/referral_module.sql`).
+
 ## Sign-in length
 
 A sign-in lasts one shift: `Auth:SessionHours` (default 12, 1 to 24), then
@@ -231,7 +286,7 @@ without `Database=`), default `Server=localhost;Port=3306;User=root;Password=;`.
 Covered: kiosk device key, public queue privacy, role limits, doctor-only
 diagnosis, stale-save protection, rooms and In/Out, My patients isolation,
 Time in records, and inventory (FEFO, stock limits, double submit, parallel
-dispensing, adjust/dispose/reverse permissions, ledger = stock on hand), and prenatal care (patient matching, one active pregnancy, validation, audit and stale saves, close/reopen, overdue follow-up), and immunization (Admin-only vaccine list, duplicate and parallel doses, invalid doses, follow-up, void, audit, growth).
+dispensing, adjust/dispose/reverse permissions, ledger = stock on hand), and prenatal care (patient matching, one active pregnancy, validation, audit and stale saves, close/reopen, overdue follow-up), and immunization (Admin-only vaccine list, duplicate and parallel doses, invalid doses, follow-up, void, audit, growth), and NCD monitoring (doctor-only assessment, one active entry per condition, reading validation with no labels, stop/resume keeps a confirmed diagnosis, void, audit, referral note), and referrals (pending → feedback → closed, validation, double submit, edit only while pending, stale saves, cancel, overdue feedback, access).
 
 ## Queue workflow
 

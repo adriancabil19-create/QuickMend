@@ -2586,3 +2586,19 @@ td .mp-progress { margin: 0; }
 .im-vax strong { color: var(--ink); }
 .im-vax.is-done { border-color: var(--success); background: var(--success-tint); }
 .im-vax.is-overdue { border-color: var(--danger); background: var(--danger-tint); }
+
+/* --- NCD monitoring --- */
+.nc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-bottom: 16px; }
+.nc-card { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.nc-card.is-stopped { background: var(--canvas); border-style: dashed; }
+.nc-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.nc-card-head h3 { margin: 0; font-size: 1.1rem; }
+.nc-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0 0; }
+.nc-facts dt { font-size: 0.78rem; color: var(--ink-3); }
+.nc-facts dd { margin: 2px 0 0; color: var(--ink); }
+.nc-kind { display: flex; gap: 18px; margin-bottom: 10px; }
+
+/* --- Referrals --- */
+.rf-status-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.rf-facts { margin-top: 0; }
+.rf-pre { margin: 0 0 8px; white-space: pre-wrap; color: var(--ink); }

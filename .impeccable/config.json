@@ -11,6 +11,12 @@
         ],
         "createdAt": "2026-11-27T21:20:07.431Z",
         "reason": "Claude triage: .monitor-now-card has padding clamp(24px,4vw,56px); 1920x1080 screenshot shows text well inset; detector does not resolve clamp()"
+      },
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "createdAt": "2026-11-28T18:20:31.747Z",
+        "reason": "Claude: Arial is only used in the printed A4 referral slip (site.js rfPrint), a plain paper form printed from a hidden iframe; a system font that is always installed avoids waiting for web fonts before printing"
       }
     ]
   }

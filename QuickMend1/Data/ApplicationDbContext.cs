@@ -24,6 +24,9 @@ namespace QuickMend1.Data
         public DbSet<Vaccine> Vaccines => Set<Vaccine>();
         public DbSet<ImmunizationDose> ImmunizationDoses => Set<ImmunizationDose>();
         public DbSet<GrowthMeasurement> GrowthMeasurements => Set<GrowthMeasurement>();
+        public DbSet<NcdCondition> NcdConditions => Set<NcdCondition>();
+        public DbSet<NcdReading> NcdReadings => Set<NcdReading>();
+        public DbSet<Referral> Referrals => Set<Referral>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -273,6 +276,90 @@ namespace QuickMend1.Data
                 e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(50);
                 e.HasOne<PatientRecord>().WithMany().HasForeignKey(x => x.PatientRecordId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_growth_measurements_record");
                 e.HasIndex(x => x.PatientRecordId).HasDatabaseName("ix_growth_measurements_record");
+            });
+
+            // NCD monitoring (same definitions as database/ncd_module.sql).
+            modelBuilder.Entity<NcdCondition>(e =>
+            {
+                e.ToTable("ncd_conditions");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.AnchorRecordId).HasColumnName("anchor_record_id");
+                e.Property(x => x.Condition).HasColumnName("condition_code").HasMaxLength(20);
+                e.Property(x => x.Status).HasColumnName("status").HasMaxLength(12);
+                e.Property(x => x.AssessmentNote).HasColumnName("assessment_note").HasMaxLength(1000);
+                e.Property(x => x.AssessedBy).HasColumnName("assessed_by").HasMaxLength(50);
+                e.Property(x => x.AssessedAt).HasColumnName("assessed_at");
+                e.Property(x => x.History).HasColumnName("history").HasMaxLength(1000);
+                e.Property(x => x.CurrentMedicines).HasColumnName("current_medicines").HasMaxLength(1000);
+                e.Property(x => x.NextFollowUp).HasColumnName("next_follow_up").HasColumnType("date");
+                e.Property(x => x.ReferralStatus).HasColumnName("referral_status").HasMaxLength(10);
+                e.Property(x => x.ReferralNote).HasColumnName("referral_note").HasMaxLength(500);
+                e.Property(x => x.InactiveReason).HasColumnName("inactive_reason").HasMaxLength(255);
+                e.Property(x => x.CreatedAt).HasColumnName("created_at");
+                e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(50);
+                e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+                e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(50);
+                e.HasOne<PatientRecord>().WithMany().HasForeignKey(x => x.AnchorRecordId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_ncd_conditions_record");
+                e.HasIndex(x => x.AnchorRecordId).HasDatabaseName("ix_ncd_conditions_anchor");
+                e.HasIndex(x => new { x.Condition, x.Status }).HasDatabaseName("ix_ncd_conditions_status");
+                e.HasIndex(x => x.NextFollowUp).HasDatabaseName("ix_ncd_conditions_follow_up");
+            });
+            modelBuilder.Entity<NcdReading>(e =>
+            {
+                e.ToTable("ncd_readings");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.PatientRecordId).HasColumnName("patient_record_id");
+                e.Property(x => x.MeasuredAt).HasColumnName("measured_at");
+                e.Property(x => x.Kind).HasColumnName("kind").HasMaxLength(10);
+                e.Property(x => x.Systolic).HasColumnName("systolic");
+                e.Property(x => x.Diastolic).HasColumnName("diastolic");
+                e.Property(x => x.Pulse).HasColumnName("pulse");
+                e.Property(x => x.Glucose).HasColumnName("glucose").HasColumnType("decimal(6,1)");
+                e.Property(x => x.GlucoseUnit).HasColumnName("glucose_unit").HasMaxLength(10);
+                e.Property(x => x.GlucoseContext).HasColumnName("glucose_context").HasMaxLength(12);
+                e.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(500);
+                e.Property(x => x.IsVoided).HasColumnName("is_voided");
+                e.Property(x => x.VoidReason).HasColumnName("void_reason").HasMaxLength(255);
+                e.Property(x => x.CreatedAt).HasColumnName("created_at");
+                e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(50);
+                e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+                e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(50);
+                e.HasOne<PatientRecord>().WithMany().HasForeignKey(x => x.PatientRecordId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_ncd_readings_record");
+                e.HasIndex(x => new { x.PatientRecordId, x.MeasuredAt }).HasDatabaseName("ix_ncd_readings_record");
+            });
+
+            // Referrals (same definition as database/referral_module.sql).
+            modelBuilder.Entity<Referral>(e =>
+            {
+                e.ToTable("referrals");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.PatientRecordId).HasColumnName("patient_record_id");
+                e.Property(x => x.ReferralDate).HasColumnName("referral_date").HasColumnType("date");
+                e.Property(x => x.ReceivingFacility).HasColumnName("receiving_facility").HasMaxLength(150);
+                e.Property(x => x.FacilityAddress).HasColumnName("facility_address").HasMaxLength(200);
+                e.Property(x => x.Urgency).HasColumnName("urgency").HasMaxLength(10);
+                e.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(500);
+                e.Property(x => x.ClinicalSummary).HasColumnName("clinical_summary").HasMaxLength(2000);
+                e.Property(x => x.TransportNotes).HasColumnName("transport_notes").HasMaxLength(500);
+                e.Property(x => x.Status).HasColumnName("status").HasMaxLength(10);
+                e.Property(x => x.FeedbackDate).HasColumnName("feedback_date").HasColumnType("date");
+                e.Property(x => x.FeedbackFrom).HasColumnName("feedback_from").HasMaxLength(150);
+                e.Property(x => x.FeedbackNotes).HasColumnName("feedback_notes").HasMaxLength(2000);
+                e.Property(x => x.ReturnVisitDate).HasColumnName("return_visit_date").HasColumnType("date");
+                e.Property(x => x.CloseNote).HasColumnName("close_note").HasMaxLength(500);
+                e.Property(x => x.CancelReason).HasColumnName("cancel_reason").HasMaxLength(255);
+                e.Property(x => x.RequestId).HasColumnName("request_id").HasMaxLength(36);
+                e.Property(x => x.CreatedAt).HasColumnName("created_at");
+                e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(50);
+                e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+                e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(50);
+                e.HasOne<PatientRecord>().WithMany().HasForeignKey(x => x.PatientRecordId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_referrals_record");
+                e.HasIndex(x => x.RequestId).IsUnique().HasDatabaseName("ux_referrals_request");
+                e.HasIndex(x => x.PatientRecordId).HasDatabaseName("ix_referrals_record");
+                e.HasIndex(x => new { x.Status, x.ReferralDate }).HasDatabaseName("ix_referrals_status_date");
             });
 
             modelBuilder.Entity<StaffDutyLog>(e =>

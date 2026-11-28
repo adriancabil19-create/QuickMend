@@ -345,11 +345,11 @@ const ROLE_NAV = {
     // The Live monitor shortcut is for whoever sets up the waiting-room TV.
     Receptionist: ['nav-queue', 'nav-display'],
     // Nurse/Doctor get a read-only view of the queue (the "nurse's panel").
-    Nurse: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-prenatal', 'nav-immunization', 'nav-summary'],
-    Doctor: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-prenatal', 'nav-immunization', 'nav-summary'],
-    Admin: ['nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-prenatal', 'nav-immunization', 'nav-summary', 'nav-manageusers', 'nav-display']
+    Nurse: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-prenatal', 'nav-immunization', 'nav-ncd', 'nav-referrals', 'nav-summary'],
+    Doctor: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-prenatal', 'nav-immunization', 'nav-ncd', 'nav-referrals', 'nav-summary'],
+    Admin: ['nav-queue', 'nav-forms', 'nav-records', 'nav-medicines', 'nav-prenatal', 'nav-immunization', 'nav-ncd', 'nav-referrals', 'nav-summary', 'nav-manageusers', 'nav-display']
 };
-const ALL_GATED_NAV = ['nav-mypatients', 'nav-medicines', 'nav-prenatal', 'nav-immunization', 'nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers', 'nav-display'];
+const ALL_GATED_NAV = ['nav-mypatients', 'nav-medicines', 'nav-prenatal', 'nav-immunization', 'nav-ncd', 'nav-referrals', 'nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers', 'nav-display'];
 
 function applyRoleVisibility(role) {
     const allowed = ROLE_NAV[role] || [];
@@ -721,7 +721,7 @@ function switchTab(tabId) {
         examPrefilledName = '';
     }
     if (tabId !== 'single-record') profileReturnTab = 'records';
-    const sections = ['overview', 'mypatients', 'medicines', 'prenatal', 'immunization', 'forms', 'pedia', 'childhealth', 'checkup', 'records', 'single-record', 'queue', 'summary', 'manageusers'];
+    const sections = ['overview', 'mypatients', 'medicines', 'prenatal', 'immunization', 'ncd', 'referrals', 'forms', 'pedia', 'childhealth', 'checkup', 'records', 'single-record', 'queue', 'summary', 'manageusers'];
 
     sections.forEach(s => {
         const el = document.getElementById('tab-' + s) || document.getElementById(s + '-section') || document.getElementById(s);
@@ -746,6 +746,19 @@ function switchTab(tabId) {
         title.innerText = "My patients";
         document.getElementById('nav-mypatients').classList.add('active');
         loadMyPatients();
+    } else if (tabId === 'referrals') {
+        document.getElementById('tab-referrals').style.display = 'block';
+        title.innerText = "Referrals";
+        document.getElementById('nav-referrals').classList.add('active');
+        rfCloseNew();
+        rfCloseDetail();
+        loadReferrals();
+    } else if (tabId === 'ncd') {
+        document.getElementById('tab-ncd').style.display = 'block';
+        title.innerText = "NCD monitoring";
+        document.getElementById('nav-ncd').classList.add('active');
+        ncClose();
+        loadNcdRegistry();
     } else if (tabId === 'immunization') {
         document.getElementById('tab-immunization').style.display = 'block';
         title.innerText = "Immunization & growth";
@@ -2725,7 +2738,7 @@ async function viewPatientRecord(id) {
     currentProfileId = rec.id;
     currentProfileUpdatedAt = rec.updatedAt || null;
 
-    const tabs = ['overview', 'mypatients', 'medicines', 'prenatal', 'immunization', 'queue', 'records', 'forms', 'pedia', 'childhealth', 'checkup', 'single-record', 'summary', 'manageusers'];
+    const tabs = ['overview', 'mypatients', 'medicines', 'prenatal', 'immunization', 'ncd', 'referrals', 'queue', 'records', 'forms', 'pedia', 'childhealth', 'checkup', 'single-record', 'summary', 'manageusers'];
     tabs.forEach(tab => { const el = document.getElementById('tab-' + tab) || document.getElementById(tab + '-section'); if (el) el.style.display = 'none'; });
 
     setProfileTitle(rec);
@@ -4239,4 +4252,656 @@ async function imSaveGrowth(form) {
             await openImmunization(imRecordId, true);
         } catch (err) { notify(err.message, 'error'); }
     });
+}
+
+// ======================================================================
+// NCD MONITORING (hypertension, diabetes)
+// Monitoring is not a diagnosis: only a doctor's assessment confirms or
+// rules out a condition. Readings are shown exactly as measured; the system
+// never labels them.
+// ======================================================================
+let ncPatient = null;
+let ncRecordId = null;
+let ncEditingReading = null;
+let ncEditingCondition = null;
+
+const NC_CONDITION_TEXT = { HYPERTENSION: 'Hypertension', DIABETES: 'Diabetes' };
+const NC_STATUS_TEXT = {
+    MONITORING: 'Monitoring (not a diagnosis)', CONFIRMED: 'Confirmed by doctor', RULED_OUT: 'Ruled out by doctor', INACTIVE: 'Follow-up stopped'
+};
+const NC_STATUS_CLASS = { MONITORING: '', CONFIRMED: 'is-warn', RULED_OUT: 'is-ok', INACTIVE: '' };
+const NC_REFERRAL_TEXT = { NONE: '-', REFERRED: 'Referred', SEEN: 'Seen at referral' };
+const NC_CONTEXT_TEXT = { FASTING: 'fasting', RANDOM: 'random', POST_MEAL: 'after a meal' };
+
+function ncNowLocal() {
+    const d = new Date();
+    const manila = new Date(d.toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
+    const p = n => String(n).padStart(2, '0');
+    return `${manila.getFullYear()}-${p(manila.getMonth() + 1)}-${p(manila.getDate())}T${p(manila.getHours())}:${p(manila.getMinutes())}`;
+}
+function ncStamp(local) {
+    if (!local) return '-';
+    const d = new Date(local);
+    return isNaN(d) ? local : d.toLocaleString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+function ncIsDoctor() { return currentUser && currentUser.role === 'Doctor'; }
+
+async function loadNcdRegistry() {
+    const body = document.getElementById('ncBody');
+    const qs = new URLSearchParams({
+        condition: document.getElementById('ncCondition').value, status: document.getElementById('ncStatus').value,
+        overdue: document.getElementById('ncOverdue').checked, q: document.getElementById('ncSearch').value.trim()
+    });
+    try {
+        const data = await invFetch(`/api/ncd/registry?${qs}`);
+        const s = data.summary;
+        document.getElementById('ncSummary').innerHTML = `
+            <span class="inv-chip"><strong>${s.hypertension}</strong> hypertension followed</span>
+            <span class="inv-chip"><strong>${s.diabetes}</strong> diabetes followed</span>
+            <span class="inv-chip"><strong>${s.confirmed}</strong> confirmed by doctor</span>
+            <span class="inv-chip"><strong>${s.monitoringOnly}</strong> monitoring, not diagnosed</span>
+            <span class="inv-chip ${s.overdue ? 'is-bad' : ''}"><strong>${s.overdue}</strong> follow-up overdue</span>
+            <span class="inv-chip"><strong>${s.referred}</strong> referred</span>`;
+        body.innerHTML = data.rows.length
+            ? data.rows.map(r => `
+                <tr>
+                    <td><strong>${escapeHtml(r.name)}</strong><br><span class="mp-muted">${r.age != null ? r.age + ' yrs · ' : ''}${escapeHtml(r.contact || '')}</span></td>
+                    <td>${escapeHtml(NC_CONDITION_TEXT[r.condition] || r.condition)}<br><span class="inv-status ${NC_STATUS_CLASS[r.status]}">${escapeHtml(NC_STATUS_TEXT[r.status])}</span></td>
+                    <td>${r.lastBp ? `${escapeHtml(r.lastBp)}<br><span class="mp-muted">${escapeHtml(ncStamp(r.lastBpAt))}</span>` : '-'}</td>
+                    <td>${r.lastGlucose ? `${escapeHtml(r.lastGlucose)}<br><span class="mp-muted">${escapeHtml(ncStamp(r.lastGlucoseAt))}</span>` : '-'}</td>
+                    <td>${invDate(r.nextFollowUp)}${r.overdue ? `<br><span class="inv-status is-bad">${r.daysOverdue} day${r.daysOverdue === 1 ? '' : 's'} overdue</span>` : ''}</td>
+                    <td>${escapeHtml(NC_REFERRAL_TEXT[r.referralStatus] || r.referralStatus)}</td>
+                    <td><button type="button" class="user-action-btn reset" onclick="openNcd(${r.recordId})">Open</button></td>
+                </tr>`).join('')
+            : '<tr><td colspan="7" class="mp-empty">No patients match.</td></tr>';
+    } catch (err) {
+        body.innerHTML = `<tr><td colspan="7" class="mp-empty" style="color:var(--danger);">${escapeHtml(err.message)}</td></tr>`;
+    }
+}
+
+let ncSearchTimer = null;
+document.addEventListener('DOMContentLoaded', () => {
+    const search = document.getElementById('ncSearch');
+    if (search) search.addEventListener('input', () => { clearTimeout(ncSearchTimer); ncSearchTimer = setTimeout(loadNcdRegistry, 250); });
+    ['ncCondition', 'ncStatus', 'ncOverdue'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', loadNcdRegistry);
+    });
+});
+
+function ncClose() { ncPatient = null; ncRecordId = null; document.getElementById('ncDetail').hidden = true; }
+function ncOpenProfile() { if (ncRecordId) { profileReturnTab = 'records'; viewPatientRecord(ncRecordId); } }
+
+function ncdForProfile() {
+    if (!currentProfileId) return;
+    const id = currentProfileId;
+    switchTab('ncd');
+    openNcd(id);
+}
+
+async function openNcd(recordId, keepScroll) {
+    try { ncPatient = await invFetch(`/api/ncd/patient?recordId=${recordId}`); }
+    catch (err) { notify(err.message, 'error'); return; }
+    ncRecordId = recordId;
+    ncEditingReading = null;
+    ncEditingCondition = null;
+    ncRender();
+    const panel = document.getElementById('ncDetail');
+    panel.hidden = false;
+    if (!keepScroll) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function ncConditionCard(c) {
+    if (ncEditingCondition === c.id) {
+        return `
+            <form class="inv-form nc-card" onsubmit="event.preventDefault(); ncSaveCondition(${c.id}, this);">
+                <h3 class="mp-sub">${escapeHtml(NC_CONDITION_TEXT[c.condition])}: edit follow-up details</h3>
+                <label class="field-label" for="ncHistory">Relevant history (optional)</label>
+                <textarea id="ncHistory" class="form-input pn-text" maxlength="1000" rows="2">${escapeHtml(c.history || '')}</textarea>
+                <label class="field-label" for="ncMeds">Current medicines, as reported/recorded (optional)</label>
+                <textarea id="ncMeds" class="form-input pn-text" maxlength="1000" rows="2">${escapeHtml(c.currentMedicines || '')}</textarea>
+                <div class="inv-grid">
+                    <div><label class="field-label" for="ncNext">Next follow-up</label>
+                        <input id="ncNext" class="form-input" type="date" min="${manilaDay(0)}" value="${escapeAttr(c.nextFollowUp || '')}"></div>
+                    <div><label class="field-label" for="ncRef">Referral</label>
+                        <select id="ncRef" class="form-input">
+                            ${['NONE', 'REFERRED', 'SEEN'].map(v => `<option value="${v}" ${c.referralStatus === v ? 'selected' : ''}>${v === 'NONE' ? 'Not referred' : NC_REFERRAL_TEXT[v]}</option>`).join('')}
+                        </select></div>
+                </div>
+                <label class="field-label" for="ncRefNote">Referred to / referral note (required when referred)</label>
+                <input id="ncRefNote" class="form-input" maxlength="500" value="${escapeAttr(c.referralNote || '')}">
+                <div class="mp-actions">
+                    <button type="submit" class="btn btn-primary inv-btn">Save</button>
+                    <button type="button" class="btn outline-btn inv-btn" onclick="ncEditingCondition = null; ncRender()">Cancel</button>
+                </div>
+            </form>`;
+    }
+    const stopped = c.status === 'INACTIVE';
+    return `
+        <div class="nc-card ${stopped ? 'is-stopped' : ''}">
+            <div class="nc-card-head">
+                <h3>${escapeHtml(NC_CONDITION_TEXT[c.condition])}</h3>
+                <span class="inv-status ${NC_STATUS_CLASS[c.status]}">${escapeHtml(NC_STATUS_TEXT[c.status])}</span>
+            </div>
+            ${c.assessmentNote ? `<p class="pn-note"><strong>Doctor's assessment:</strong> ${escapeHtml(c.assessmentNote)} <span class="mp-muted">(${escapeHtml(c.assessedBy || '')}, ${escapeHtml(formatDutyStamp(c.assessedAt))})</span></p>` : ''}
+            ${stopped ? `<p class="pn-note"><strong>Stopped:</strong> ${escapeHtml(c.inactiveReason || '')}</p>` : ''}
+            <dl class="nc-facts">
+                <div><dt>History</dt><dd>${escapeHtml(c.history || '-')}</dd></div>
+                <div><dt>Current medicines (as recorded)</dt><dd>${escapeHtml(c.currentMedicines || '-')}</dd></div>
+                <div><dt>Next follow-up</dt><dd>${invDate(c.nextFollowUp)}</dd></div>
+                <div><dt>Referral</dt><dd>${escapeHtml(NC_REFERRAL_TEXT[c.referralStatus])}${c.referralNote ? ' · ' + escapeHtml(c.referralNote) : ''}</dd></div>
+            </dl>
+            <div class="mp-actions" style="margin-top:10px;">
+                ${stopped
+                    ? `<button type="button" class="btn outline-btn inv-btn" onclick="ncResume(${c.id})">Resume follow-up</button>`
+                    : `<button type="button" class="btn outline-btn inv-btn" onclick="ncEditingCondition = ${c.id}; ncRender()">Edit details</button>
+                       ${ncIsDoctor() ? `<button type="button" class="btn btn-primary inv-btn" onclick="ncAssess(${c.id}, '${c.status}')">Doctor's assessment</button>` : ''}
+                       <button type="button" class="btn outline-btn inv-btn" onclick="ncStop(${c.id})">Stop follow-up</button>`}
+            </div>
+        </div>`;
+}
+
+function ncReadingForm() {
+    const r = ncEditingReading;
+    const kind = r ? r.kind : 'BP';
+    return `
+        <form class="inv-form" id="ncReadingForm" onsubmit="event.preventDefault(); ncSaveReading(this);">
+            <h3 class="mp-sub">${r ? 'Correct a reading' : 'Record a reading'}</h3>
+            <div class="nc-kind" role="radiogroup" aria-label="Reading">
+                <label class="inv-check"><input type="radio" name="ncKind" value="BP" ${kind === 'BP' ? 'checked' : ''} onchange="ncKindChanged()"> Blood pressure</label>
+                <label class="inv-check"><input type="radio" name="ncKind" value="GLUCOSE" ${kind === 'GLUCOSE' ? 'checked' : ''} onchange="ncKindChanged()"> Blood glucose</label>
+            </div>
+            <div class="inv-grid">
+                <div><label class="field-label" for="ncAt">Date and time measured</label>
+                    <input id="ncAt" class="form-input" type="datetime-local" required value="${escapeAttr(r ? r.measuredAt : ncNowLocal())}"></div>
+                <div class="nc-bp"><label class="field-label" for="ncSys">Systolic (mmHg)</label>
+                    <input id="ncSys" class="form-input" type="number" min="50" max="300" value="${r && r.systolic != null ? r.systolic : ''}"></div>
+                <div class="nc-bp"><label class="field-label" for="ncDia">Diastolic (mmHg)</label>
+                    <input id="ncDia" class="form-input" type="number" min="30" max="200" value="${r && r.diastolic != null ? r.diastolic : ''}"></div>
+                <div class="nc-bp"><label class="field-label" for="ncPulse">Pulse (optional)</label>
+                    <input id="ncPulse" class="form-input" type="number" min="20" max="250" value="${r && r.pulse != null ? r.pulse : ''}"></div>
+                <div class="nc-glu"><label class="field-label" for="ncGlu">Glucose</label>
+                    <input id="ncGlu" class="form-input" type="number" step="0.1" min="0.5" max="1000" value="${r && r.glucose != null ? r.glucose : ''}"></div>
+                <div class="nc-glu"><label class="field-label" for="ncUnit">Unit</label>
+                    <select id="ncUnit" class="form-input">${['mg/dL', 'mmol/L'].map(u => `<option ${r && r.glucoseUnit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></div>
+                <div class="nc-glu"><label class="field-label" for="ncCtx">Taken</label>
+                    <select id="ncCtx" class="form-input">${Object.entries(NC_CONTEXT_TEXT).map(([k, t]) => `<option value="${k}" ${r && r.glucoseContext === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+            </div>
+            <label class="field-label" for="ncNotes">Notes (optional)</label>
+            <input id="ncNotes" class="form-input" maxlength="500" value="${escapeAttr(r ? r.notes || '' : '')}">
+            <div class="mp-actions">
+                <button type="submit" class="btn btn-primary inv-btn">${r ? 'Save correction' : 'Save reading'}</button>
+                ${r ? '<button type="button" class="btn outline-btn inv-btn" onclick="ncEditingReading = null; ncRender()">Cancel</button>' : ''}
+            </div>
+        </form>`;
+}
+
+function ncKindChanged() {
+    const kind = document.querySelector('input[name="ncKind"]:checked').value;
+    document.querySelectorAll('#ncReadingForm .nc-bp').forEach(el => { el.hidden = kind !== 'BP'; });
+    document.querySelectorAll('#ncReadingForm .nc-glu').forEach(el => { el.hidden = kind !== 'GLUCOSE'; });
+}
+
+function ncRender() {
+    const p = ncPatient.patient;
+    document.getElementById('ncDetailTitle').textContent = [p.lastName, [p.firstName, p.middleName].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    document.getElementById('ncDetailSub').textContent = [p.age != null ? `${p.age} yrs` : '', p.gender, p.contact, p.address].filter(Boolean).join(' · ');
+
+    const followed = ncPatient.conditions.filter(c => c.status !== 'INACTIVE').map(c => c.condition);
+    const canStart = ['HYPERTENSION', 'DIABETES'].filter(c => !followed.includes(c));
+    let html = `<div class="nc-cards">${ncPatient.conditions.map(ncConditionCard).join('')}</div>`;
+    if (canStart.length) {
+        html += `
+            <form class="inv-form" onsubmit="event.preventDefault(); ncStart(this);">
+                <h3 class="mp-sub">Start NCD monitoring</h3>
+                <p class="field-help" style="margin-top:0;">Starts as <strong>monitoring</strong>, which is not a diagnosis. A doctor records the assessment.</p>
+                <div class="inv-grid">
+                    <div><label class="field-label" for="ncNewCond">Condition</label>
+                        <select id="ncNewCond" class="form-input">${canStart.map(c => `<option value="${c}">${NC_CONDITION_TEXT[c]}</option>`).join('')}</select></div>
+                    <div><label class="field-label" for="ncNewNext">Next follow-up (optional)</label>
+                        <input id="ncNewNext" class="form-input" type="date" min="${manilaDay(0)}"></div>
+                </div>
+                <label class="field-label" for="ncNewMeds">Current medicines, as reported (optional)</label>
+                <input id="ncNewMeds" class="form-input" maxlength="1000">
+                <div class="mp-actions"><button type="submit" class="btn btn-primary inv-btn">Start monitoring</button></div>
+            </form>`;
+    }
+
+    html += ncReadingForm();
+    html += `<h3 class="mp-sub inv-sub">Readings (newest first)</h3>
+        <div class="table-responsive"><table class="patient-table">
+            <thead><tr><th scope="col">Measured</th><th scope="col">Reading</th><th scope="col">Notes</th><th scope="col">By</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody>${ncPatient.readings.length ? ncPatient.readings.map(r => `
+                <tr class="${r.isVoided ? 'inv-reversed' : ''}">
+                    <td>${escapeHtml(ncStamp(r.measuredAt))}</td>
+                    <td>${r.kind === 'BP'
+                        ? `BP <strong>${r.systolic}/${r.diastolic}</strong> mmHg${r.pulse != null ? ` · pulse ${r.pulse}` : ''}`
+                        : `Glucose <strong>${r.glucose}</strong> ${escapeHtml(r.glucoseUnit)} · ${escapeHtml(NC_CONTEXT_TEXT[r.glucoseContext] || '')}`}
+                        ${r.isVoided ? ` <span class="inv-status">voided: ${escapeHtml(r.voidReason || '')}</span>` : ''}</td>
+                    <td>${escapeHtml(r.notes || '')}</td>
+                    <td>${escapeHtml(r.updatedBy || r.createdBy || '')}</td>
+                    <td>${r.isVoided ? '' : `<button type="button" class="user-action-btn reset" onclick="ncEditReading(${r.id})">Correct</button>
+                        ${invIsAdmin() ? `<button type="button" class="user-action-btn toggle" onclick="ncVoidReading(${r.id})">Void</button>` : ''}`}</td>
+                </tr>`).join('') : '<tr><td colspan="5" class="mp-empty">No readings yet.</td></tr>'}</tbody></table></div>`;
+
+    document.getElementById('ncDetailBody').innerHTML = html;
+    ncKindChanged();
+}
+
+function ncEditReading(id) {
+    ncEditingReading = ncPatient.readings.find(r => r.id === id) || null;
+    ncRender();
+    document.getElementById('ncReadingForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function ncAfterSave(message) {
+    notify(message, 'success');
+    await openNcd(ncRecordId, true);
+    loadNcdRegistry();
+}
+
+async function ncStart(form) {
+    const body = { recordId: ncRecordId, condition: pnVal('ncNewCond'), nextFollowUp: pnVal('ncNewNext'), currentMedicines: pnVal('ncNewMeds') };
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try { await invPost('/api/ncd/conditions', body); await ncAfterSave(`${NC_CONDITION_TEXT[body.condition]} monitoring started.`); }
+        catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+async function ncSaveCondition(id, form) {
+    const c = ncPatient.conditions.find(x => x.id === id);
+    const body = {
+        history: pnVal('ncHistory'), currentMedicines: pnVal('ncMeds'), nextFollowUp: pnVal('ncNext'),
+        referralStatus: pnVal('ncRef'), referralNote: pnVal('ncRefNote'), expectedUpdatedAt: c ? c.updatedAt : null
+    };
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try {
+            await invFetch(`/api/ncd/conditions/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            await ncAfterSave('Follow-up details saved.');
+        } catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+async function ncAssess(id, current) {
+    const choices = { CONFIRMED: 'Confirm the diagnosis', RULED_OUT: 'Rule it out', MONITORING: 'Back to monitoring (no diagnosis)' };
+    const options = Object.keys(choices).filter(k => k !== current);
+    const result = await askConfirm({
+        title: "Doctor's assessment",
+        message: 'Choose the assessment and write its basis (for example the readings or tests you relied on). This is recorded under your name.',
+        reasons: options.map(k => choices[k]),
+        reasonRequired: true,
+        input: { label: 'Basis / note', maxLength: 1000, minLength: 3, tooShort: 'Write the basis of the assessment.' },
+        confirmLabel: 'Save assessment'
+    });
+    if (!result) return;
+    const status = options.find(k => choices[k] === result.reason);
+    if (!status) { notify('Choose one of the listed assessments.', 'error'); return; }
+    try {
+        await invPost(`/api/ncd/conditions/${id}/assess`, { status, note: result.value.trim() });
+        await ncAfterSave('Assessment saved.');
+    } catch (err) { notify(err.message, 'error'); }
+}
+
+async function ncStop(id) {
+    const result = await askConfirm({
+        title: 'Stop follow-up?',
+        message: 'The patient leaves the follow-up list. Their readings are kept, and follow-up can be resumed later.',
+        reasons: ['Moved away', 'Followed at another facility', 'Patient declined', 'Died'],
+        reasonRequired: true,
+        confirmLabel: 'Stop follow-up'
+    });
+    if (!result) return;
+    try { await invPost(`/api/ncd/conditions/${id}/stop`, { reason: result.reason }); await ncAfterSave('Follow-up stopped.'); }
+    catch (err) { notify(err.message, 'error'); }
+}
+
+async function ncResume(id) {
+    try { await invPost(`/api/ncd/conditions/${id}/resume`, {}); await ncAfterSave('Follow-up resumed.'); }
+    catch (err) { notify(err.message, 'error'); }
+}
+
+async function ncSaveReading(form) {
+    const r = ncEditingReading;
+    const kind = document.querySelector('input[name="ncKind"]:checked').value;
+    const body = { recordId: ncRecordId, measuredAt: pnVal('ncAt'), kind, notes: pnVal('ncNotes'), expectedUpdatedAt: r ? r.updatedAt : null };
+    if (kind === 'BP') Object.assign(body, { systolic: pnNum('ncSys'), diastolic: pnNum('ncDia'), pulse: pnNum('ncPulse') });
+    else Object.assign(body, { glucose: pnNum('ncGlu'), glucoseUnit: pnVal('ncUnit'), glucoseContext: pnVal('ncCtx') });
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try {
+            await invFetch(r ? `/api/ncd/readings/${r.id}` : '/api/ncd/readings', {
+                method: r ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            await ncAfterSave(r ? 'Reading corrected. The earlier version is kept in the history.' : 'Reading saved.');
+        } catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+async function ncVoidReading(id) {
+    const result = await askConfirm({
+        title: 'Void this reading?',
+        message: 'Use only for a reading entered by mistake. It stays in the list, crossed out, with your reason.',
+        reasons: ['Wrong patient', 'Entered twice', 'Wrong values'],
+        reasonRequired: true,
+        confirmLabel: 'Void reading',
+        danger: true
+    });
+    if (!result) return;
+    try { await invPost(`/api/ncd/readings/${id}/void`, { reason: result.reason }); await ncAfterSave('Reading voided.'); }
+    catch (err) { notify(err.message, 'error'); }
+}
+
+// ======================================================================
+// REFERRALS
+// Refer a patient from their profile, print the referral slip (with a
+// return slip for the receiving facility), record the feedback, then close.
+// Urgency and all clinical text are written by staff.
+// ======================================================================
+let rfCurrent = null;        // open referral
+let rfNewRecordId = null;    // patient being referred
+let rfEditing = false;
+let rfFacilities = [];       // facilities used before, as suggestions
+
+const RF_STATUS_TEXT = { PENDING: 'Waiting for feedback', FEEDBACK: 'Feedback received', CLOSED: 'Closed', CANCELLED: 'Cancelled' };
+const RF_STATUS_CLASS = { PENDING: 'is-warn', FEEDBACK: 'is-ok', CLOSED: '', CANCELLED: '' };
+const RF_URGENCY_TEXT = { ROUTINE: 'Routine', URGENT: 'Urgent', EMERGENCY: 'Emergency' };
+const RF_URGENCY_CLASS = { ROUTINE: '', URGENT: 'is-warn', EMERGENCY: 'is-bad' };
+
+function rfName(p) { return p ? [p.lastName, [p.firstName, p.middleName].filter(Boolean).join(' ')].filter(Boolean).join(', ') : ''; }
+
+async function loadReferrals() {
+    const body = document.getElementById('rfBody');
+    const qs = new URLSearchParams({
+        status: document.getElementById('rfStatus').value, urgency: document.getElementById('rfUrgency').value,
+        overdue: document.getElementById('rfOverdue').checked, q: document.getElementById('rfSearch').value.trim()
+    });
+    try {
+        const data = await invFetch(`/api/referrals?${qs}`);
+        const s = data.summary;
+        rfFacilities = [...new Set(data.rows.map(r => r.receivingFacility))].concat(rfFacilities).filter((v, i, a) => a.indexOf(v) === i).slice(0, 50);
+        document.getElementById('rfSummary').innerHTML = `
+            <span class="inv-chip ${s.pending ? 'is-warn' : ''}"><strong>${s.pending}</strong> waiting for feedback</span>
+            <span class="inv-chip ${s.feedbackOverdue ? 'is-bad' : ''}"><strong>${s.feedbackOverdue}</strong> no feedback after ${data.feedbackOverdueDays} days</span>
+            <span class="inv-chip ${s.urgentPending ? 'is-bad' : ''}"><strong>${s.urgentPending}</strong> urgent/emergency pending</span>
+            <span class="inv-chip"><strong>${s.returnDue}</strong> return visit due</span>
+            <span class="inv-chip"><strong>${s.thisMonth}</strong> referred this month</span>`;
+        body.innerHTML = data.rows.length
+            ? data.rows.map(r => `
+                <tr>
+                    <td>${invDate(r.referralDate)}</td>
+                    <td><strong>${escapeHtml(rfName(r.patient))}</strong><br><span class="mp-muted">${r.patient && r.patient.age != null ? r.patient.age + ' yrs · ' : ''}${escapeHtml(r.patient ? r.patient.contact || '' : '')}</span></td>
+                    <td>${escapeHtml(r.receivingFacility)}${r.urgency !== 'ROUTINE' ? ` <span class="inv-status ${RF_URGENCY_CLASS[r.urgency]}">${RF_URGENCY_TEXT[r.urgency]}</span>` : ''}</td>
+                    <td>${escapeHtml(r.reason)}</td>
+                    <td><span class="inv-status ${RF_STATUS_CLASS[r.status]}">${RF_STATUS_TEXT[r.status]}</span>${r.feedbackOverdue ? '<br><span class="inv-status is-bad">feedback overdue</span>' : ''}</td>
+                    <td><button type="button" class="user-action-btn reset" onclick="openReferral(${r.id})">Open</button></td>
+                </tr>`).join('')
+            : '<tr><td colspan="6" class="mp-empty">No referrals match.</td></tr>';
+    } catch (err) {
+        body.innerHTML = `<tr><td colspan="6" class="mp-empty" style="color:var(--danger);">${escapeHtml(err.message)}</td></tr>`;
+    }
+}
+
+let rfSearchTimer = null;
+document.addEventListener('DOMContentLoaded', () => {
+    const search = document.getElementById('rfSearch');
+    if (search) search.addEventListener('input', () => { clearTimeout(rfSearchTimer); rfSearchTimer = setTimeout(loadReferrals, 250); });
+    ['rfStatus', 'rfUrgency', 'rfOverdue'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', loadReferrals);
+    });
+});
+
+function rfCloseNew() { rfNewRecordId = null; document.getElementById('rfNewCard').hidden = true; }
+function rfCloseDetail() { rfCurrent = null; rfEditing = false; document.getElementById('rfDetail').hidden = true; }
+
+function rfForm(r, rec) {
+    const v = r || {};
+    let summary = v.clinicalSummary || '';
+    if (!r && rec) {
+        // Start from what the profile already holds; staff edit as needed.
+        const vitals = [rec.bloodPressure && `BP ${rec.bloodPressure}`, rec.temperature && `Temp ${rec.temperature}`,
+            rec.heartRate && `HR ${rec.heartRate}`, rec.weight && `Wt ${rec.weight}`, rec.height && `Ht ${rec.height}`].filter(Boolean).join(', ');
+        summary = [rec.chiefComplaint && `Chief complaint: ${rec.chiefComplaint}`, vitals && `Vital signs: ${vitals}`,
+            rec.diagnosis && `Assessment: ${rec.diagnosis}`].filter(Boolean).join('\n');
+    }
+    return `
+        <form class="inv-form" id="rfForm" onsubmit="event.preventDefault(); rfSave(this);">
+            <div class="inv-grid">
+                <div><label class="field-label" for="rfDate">Referral date</label>
+                    <input id="rfDate" class="form-input" type="date" required max="${manilaDay(0)}" value="${escapeAttr(v.referralDate || manilaDay(0))}"></div>
+                <div><label class="field-label" for="rfUrg">Urgency (staff decision)</label>
+                    <select id="rfUrg" class="form-input">${Object.keys(RF_URGENCY_TEXT).map(k => `<option value="${k}" ${v.urgency === k ? 'selected' : ''}>${RF_URGENCY_TEXT[k]}</option>`).join('')}</select></div>
+            </div>
+            <div class="inv-grid inv-grid-2">
+                <div><label class="field-label" for="rfFacility">Referred to (facility)</label>
+                    <input id="rfFacility" class="form-input" maxlength="150" required list="rfFacilityList" value="${escapeAttr(v.receivingFacility || '')}">
+                    <datalist id="rfFacilityList">${rfFacilities.map(f => `<option value="${escapeAttr(f)}"></option>`).join('')}</datalist></div>
+                <div><label class="field-label" for="rfAddress">Facility address (optional)</label>
+                    <input id="rfAddress" class="form-input" maxlength="200" value="${escapeAttr(v.facilityAddress || '')}"></div>
+            </div>
+            <label class="field-label" for="rfReason">Reason for referral</label>
+            <textarea id="rfReason" class="form-input pn-text" maxlength="500" rows="2" required>${escapeHtml(v.reason || '')}</textarea>
+            <label class="field-label" for="rfSummaryText">Clinical summary: findings, vital signs, care given (optional)</label>
+            <textarea id="rfSummaryText" class="form-input pn-text" maxlength="2000" rows="4">${escapeHtml(summary)}</textarea>
+            <label class="field-label" for="rfTransport">Transport / companion notes (optional)</label>
+            <input id="rfTransport" class="form-input" maxlength="500" value="${escapeAttr(v.transportNotes || '')}">
+            <div class="mp-actions">
+                <button type="submit" class="btn btn-primary inv-btn">${r ? 'Save changes' : 'Save referral'}</button>
+                ${r ? '<button type="button" class="btn outline-btn inv-btn" onclick="rfEditing = false; rfRender()">Cancel</button>' : ''}
+            </div>
+        </form>`;
+}
+
+// From a patient profile.
+async function referForProfile() {
+    if (!currentProfileId) return;
+    const id = currentProfileId;
+    switchTab('referrals');
+    let rec;
+    try { rec = await invFetch(`/api/records/${id}`); } catch (err) { notify(err.message, 'error'); return; }
+    rfNewRecordId = id;
+    document.getElementById('rfNewSub').textContent =
+        `${rfName(rec)}${rec.age ? ' · ' + rec.age + ' yrs' : ''}${rec.gender ? ' · ' + rec.gender : ''}${rec.queueNum ? ' · ticket ' + rec.queueNum : ''}`;
+    document.getElementById('rfNewBody').innerHTML = rfForm(null, rec);
+    rfNewRequestId = invNewRequestId();
+    const card = document.getElementById('rfNewCard');
+    card.hidden = false;
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById('rfFacility').focus({ preventScroll: true });
+}
+let rfNewRequestId = null;
+
+function rfBodyFromForm() {
+    return {
+        referralDate: pnVal('rfDate'), urgency: pnVal('rfUrg'), receivingFacility: pnVal('rfFacility'), facilityAddress: pnVal('rfAddress'),
+        reason: pnVal('rfReason'), clinicalSummary: pnVal('rfSummaryText'), transportNotes: pnVal('rfTransport')
+    };
+}
+
+async function rfSave(form) {
+    const editing = rfEditing && rfCurrent;
+    const body = rfBodyFromForm();
+    if (editing) body.expectedUpdatedAt = rfCurrent.updatedAt;
+    else { body.recordId = rfNewRecordId; body.requestId = rfNewRequestId; }
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try {
+            const saved = await invFetch(editing ? `/api/referrals/${rfCurrent.id}` : '/api/referrals', {
+                method: editing ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            notify(editing ? 'Referral updated.' : 'Referral saved. Print the referral slip for the patient.', 'success');
+            rfCloseNew();
+            await openReferral(saved.id);
+            loadReferrals();
+        } catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+async function openReferral(id) {
+    try { rfCurrent = await invFetch(`/api/referrals/${id}`); } catch (err) { notify(err.message, 'error'); return; }
+    rfEditing = false;
+    rfRender();
+    const panel = document.getElementById('rfDetail');
+    panel.hidden = false;
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function rfRender() {
+    const r = rfCurrent;
+    const p = r.patient || {};
+    document.getElementById('rfDetailTitle').textContent = `Referral of ${rfName(p)}`;
+    document.getElementById('rfDetailSub').textContent =
+        `${formatLongDate(r.referralDate)} · to ${r.receivingFacility} · by ${r.createdBy || ''}`;
+    if (rfEditing) { document.getElementById('rfDetailBody').innerHTML = rfForm(r); return; }
+
+    const open = r.status === 'PENDING' || r.status === 'FEEDBACK';
+    document.getElementById('rfDetailBody').innerHTML = `
+        <div class="rf-status-row">
+            <span class="inv-status ${RF_STATUS_CLASS[r.status]}">${RF_STATUS_TEXT[r.status]}</span>
+            <span class="inv-status ${RF_URGENCY_CLASS[r.urgency]}">${RF_URGENCY_TEXT[r.urgency]}</span>
+            ${r.feedbackOverdue ? '<span class="inv-status is-bad">No feedback yet: follow up with the facility or the patient</span>' : ''}
+        </div>
+        <dl class="nc-facts rf-facts">
+            <div><dt>Patient</dt><dd>${escapeHtml(rfName(p))}${p.age != null ? `, ${p.age} yrs` : ''}${p.gender ? `, ${escapeHtml(p.gender)}` : ''}<br><span class="mp-muted">${escapeHtml(p.contact || '')}${p.address ? ' · ' + escapeHtml(p.address) : ''}</span></dd></div>
+            <div><dt>Referred to</dt><dd>${escapeHtml(r.receivingFacility)}${r.facilityAddress ? `<br><span class="mp-muted">${escapeHtml(r.facilityAddress)}</span>` : ''}</dd></div>
+            <div><dt>Reason</dt><dd>${escapeHtml(r.reason)}</dd></div>
+            <div><dt>Transport / companion</dt><dd>${escapeHtml(r.transportNotes || '-')}</dd></div>
+        </dl>
+        <h3 class="mp-sub inv-sub">Clinical summary</h3>
+        <p class="rf-pre">${escapeHtml(r.clinicalSummary || '-')}</p>
+        ${r.status === 'CANCELLED' ? `<p class="pn-note"><strong>Cancelled:</strong> ${escapeHtml(r.cancelReason || '')}</p>` : ''}
+        ${r.feedbackNotes ? `
+            <h3 class="mp-sub inv-sub">Feedback from the receiving facility</h3>
+            <p class="rf-pre">${escapeHtml(r.feedbackNotes)}</p>
+            <p class="mp-muted">${escapeHtml(formatLongDate(r.feedbackDate))}${r.feedbackFrom ? ' · from ' + escapeHtml(r.feedbackFrom) : ''}${r.returnVisitDate ? ' · return visit ' + escapeHtml(formatLongDate(r.returnVisitDate)) : ''}</p>` : ''}
+        ${r.closeNote ? `<p class="pn-note"><strong>Closed:</strong> ${escapeHtml(r.closeNote)}</p>` : ''}
+        ${open ? `
+            <form class="inv-form" id="rfFeedbackForm" onsubmit="event.preventDefault(); rfSaveFeedback(this);" style="margin-top:16px;">
+                <h3 class="mp-sub">${r.feedbackNotes ? 'Update the feedback' : 'Record feedback (from the return slip, a call or the patient)'}</h3>
+                <div class="inv-grid">
+                    <div><label class="field-label" for="rfFbDate">Feedback date</label>
+                        <input id="rfFbDate" class="form-input" type="date" required min="${escapeAttr(r.referralDate)}" max="${manilaDay(0)}" value="${escapeAttr(r.feedbackDate || manilaDay(0))}"></div>
+                    <div><label class="field-label" for="rfFbFrom">From (optional)</label>
+                        <input id="rfFbFrom" class="form-input" maxlength="150" value="${escapeAttr(r.feedbackFrom || '')}" placeholder="Doctor / department"></div>
+                    <div><label class="field-label" for="rfFbBack">Return visit here (optional)</label>
+                        <input id="rfFbBack" class="form-input" type="date" min="${escapeAttr(r.referralDate)}" value="${escapeAttr(r.returnVisitDate || '')}"></div>
+                </div>
+                <label class="field-label" for="rfFbNotes">Outcome as reported by the receiving facility</label>
+                <textarea id="rfFbNotes" class="form-input pn-text" maxlength="2000" rows="3" required>${escapeHtml(r.feedbackNotes || '')}</textarea>
+                <div class="mp-actions"><button type="submit" class="btn btn-primary inv-btn">Save feedback</button></div>
+            </form>` : ''}
+        <div class="mp-actions" style="margin-top:14px;">
+            ${r.status === 'PENDING' ? '<button type="button" class="btn outline-btn inv-btn" onclick="rfEditing = true; rfRender()">Edit referral</button>' : ''}
+            ${open ? '<button type="button" class="btn outline-btn inv-btn" onclick="rfClose()">Close referral</button>' : ''}
+            ${r.status === 'PENDING' ? '<button type="button" class="btn outline-btn inv-btn" onclick="rfCancel()">Cancel referral</button>' : ''}
+            <button type="button" class="btn outline-btn inv-btn" onclick="rfOpenProfile()">Patient profile</button>
+        </div>
+        <p class="mp-muted pn-meta">Created ${escapeHtml(formatDutyStamp(r.createdAt))} by ${escapeHtml(r.createdBy || '')} · last saved ${escapeHtml(formatDutyStamp(r.updatedAt))} by ${escapeHtml(r.updatedBy || '')}</p>`;
+}
+
+function rfOpenProfile() { if (rfCurrent) { profileReturnTab = 'records'; viewPatientRecord(rfCurrent.patientRecordId); } }
+
+async function rfAfter(message) {
+    notify(message, 'success');
+    await openReferral(rfCurrent.id);
+    loadReferrals();
+}
+
+async function rfSaveFeedback(form) {
+    const body = {
+        feedbackDate: pnVal('rfFbDate'), feedbackFrom: pnVal('rfFbFrom'), returnVisitDate: pnVal('rfFbBack'),
+        notes: pnVal('rfFbNotes'), expectedUpdatedAt: rfCurrent.updatedAt
+    };
+    await withBusy(form.querySelector('button[type=submit]'), 'Saving…', async () => {
+        try { await invPost(`/api/referrals/${rfCurrent.id}/feedback`, body); await rfAfter('Feedback saved.'); }
+        catch (err) { notify(err.message, 'error'); }
+    });
+}
+
+async function rfClose() {
+    const noFeedback = rfCurrent.status === 'PENDING';
+    const result = await askConfirm({
+        title: 'Close this referral?',
+        message: noFeedback ? 'No feedback was recorded. Write why it is being closed.' : 'Use when the follow-up is done (for example the patient came back).',
+        input: { label: noFeedback ? 'Reason' : 'Note (optional)', maxLength: 500, minLength: noFeedback ? 3 : 0, tooShort: 'Write why it is being closed.' },
+        confirmLabel: 'Close referral'
+    });
+    if (!result) return;
+    try { await invPost(`/api/referrals/${rfCurrent.id}/close`, { note: (result.value || '').trim() }); await rfAfter('Referral closed.'); }
+    catch (err) { notify(err.message, 'error'); }
+}
+
+async function rfCancel() {
+    const result = await askConfirm({
+        title: 'Cancel this referral?',
+        message: 'Use when the referral was not sent or is no longer needed. It stays in the list as cancelled.',
+        reasons: ['Patient declined', 'Not needed after reassessment', 'Entered by mistake'],
+        reasonRequired: true,
+        confirmLabel: 'Cancel referral',
+        danger: true
+    });
+    if (!result) return;
+    try { await invPost(`/api/referrals/${rfCurrent.id}/cancel`, { reason: result.reason }); await rfAfter('Referral cancelled.'); }
+    catch (err) { notify(err.message, 'error'); }
+}
+
+// Printable referral slip with a return slip for the receiving facility.
+function rfPrint() {
+    const r = rfCurrent;
+    const p = r.patient || {};
+    const e = escapeHtml;
+    const line = (label, value) => `<tr><th>${label}</th><td>${value || '&nbsp;'}</td></tr>`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Referral slip</title>
+        <style>
+            @page { size: A4; margin: 14mm; }
+            body { font-family: Arial, sans-serif; font-size: 11pt; color: #000; }
+            h1 { font-size: 14pt; margin: 0; text-align: center; } .sub { text-align: center; font-size: 9pt; margin: 2px 0 10px; }
+            h2 { font-size: 12pt; text-align: center; margin: 8px 0; letter-spacing: 1px; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+            th { text-align: left; width: 30%; vertical-align: top; padding: 4px 6px; border: 1px solid #000; font-weight: bold; }
+            td { padding: 4px 6px; border: 1px solid #000; vertical-align: top; white-space: pre-wrap; }
+            .sign { display: flex; justify-content: space-between; margin-top: 24px; gap: 24px; } .sign div { flex: 1; border-top: 1px solid #000; text-align: center; padding-top: 3px; font-size: 9pt; }
+            .cut { border-top: 1px dashed #000; margin: 22px 0 8px; text-align: center; font-size: 8pt; }
+            .blank td { height: 22px; }
+        </style></head><body>
+        <h1>BUAYA HEALTH CENTER</h1>
+        <p class="sub">Gen. Aviation Road, Buaya, Lapu-Lapu City</p>
+        <h2>REFERRAL SLIP</h2>
+        <table>
+            ${line('Date', e(formatLongDate(r.referralDate)))}
+            ${line('Urgency', e(RF_URGENCY_TEXT[r.urgency]))}
+            ${line('Referred to', e(r.receivingFacility) + (r.facilityAddress ? '<br>' + e(r.facilityAddress) : ''))}
+            ${line('Patient', e(rfName(p)))}
+            ${line('Age / Sex', e([p.age != null ? p.age + ' yrs' : '', p.gender].filter(Boolean).join(' / ')))}
+            ${line('Birthday', e(p.bday ? formatLongDate(p.bday) : ''))}
+            ${line('Address', e(p.address || ''))}
+            ${line('Contact no.', e(p.contact || ''))}
+            ${line('Case no.', e(p.caseNo || ''))}
+            ${line('Reason for referral', e(r.reason))}
+            ${line('Clinical summary', e(r.clinicalSummary || ''))}
+            ${line('Transport / companion', e(r.transportNotes || ''))}
+        </table>
+        <div class="sign"><div>Referred by (name and signature)</div><div>Designation</div></div>
+        <div class="cut">- - - - - - - - - - cut here - - - - - - - - - -</div>
+        <h2>RETURN SLIP</h2>
+        <p style="font-size:9pt;margin:0 0 6px;">To be filled by the receiving facility and returned to Buaya Health Center with the patient.</p>
+        <table class="blank">
+            ${line('Patient', e(rfName(p)))}
+            ${line('Referral date', e(formatLongDate(r.referralDate)))}
+            ${line('Date seen', '')}
+            ${line('Findings / diagnosis', '<br><br>')}
+            ${line('Action taken / treatment', '<br><br>')}
+            ${line('Recommendations / follow-up', '<br><br>')}
+        </table>
+        <div class="sign"><div>Attending physician (name and signature)</div><div>Date</div></div>
+        </body></html>`;
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+    document.body.appendChild(frame);
+    frame.contentDocument.open();
+    frame.contentDocument.write(html);
+    frame.contentDocument.close();
+    setTimeout(() => {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+        setTimeout(() => frame.remove(), 1000);
+    }, 200);
 }

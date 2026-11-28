@@ -269,6 +269,16 @@
                         <span class="menu-text">Immunization</span>
                     </button>
 
+                    <button type="button" class="menu-item" id="nav-ncd" onclick="switchTab('ncd')" style="display:none;">
+                        <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg></span>
+                        <span class="menu-text">NCD monitoring</span>
+                    </button>
+
+                    <button type="button" class="menu-item" id="nav-referrals" onclick="switchTab('referrals')" style="display:none;">
+                        <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h12M12 6l6 6-6 6"/><path d="M20 4v16"/></svg></span>
+                        <span class="menu-text">Referrals</span>
+                    </button>
+
                     <button type="button" class="menu-item" id="nav-queue" onclick="switchTab('queue')">
                         <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="7" r="2.5"/><path d="M3 20v-2a4 4 0 0 1 8 0v2M13 20v-2a4 4 0 0 1 8 0v2"/></svg></span>
                         <span class="menu-text">Queue</span>
@@ -369,6 +379,122 @@
                                     </tbody>
                                 </table>
                             </div>
+                        </section>
+                    </div>
+
+                    <!-- Referrals (Admin, Nurse, Doctor). -->
+                    <div id="tab-referrals" style="display: none; padding: 20px;">
+                        <div class="inv-summary" id="rfSummary" aria-live="polite"></div>
+
+                        <section class="records-card inv-card" id="rfNewCard" hidden aria-labelledby="rfNewTitle">
+                            <div class="inv-head">
+                                <div>
+                                    <h2 id="rfNewTitle" class="mp-section-title" style="margin-bottom:2px;">New referral</h2>
+                                    <p class="mp-room-sub" id="rfNewSub"></p>
+                                </div>
+                                <div class="inv-tools"><button type="button" class="btn outline-btn inv-btn" onclick="rfCloseNew()">Cancel</button></div>
+                            </div>
+                            <div id="rfNewBody"></div>
+                        </section>
+
+                        <section class="records-card inv-card" id="rfDetail" hidden aria-labelledby="rfDetailTitle">
+                            <div class="inv-head">
+                                <div>
+                                    <h2 id="rfDetailTitle" class="mp-section-title" style="margin-bottom:2px;"></h2>
+                                    <p class="mp-room-sub" id="rfDetailSub"></p>
+                                </div>
+                                <div class="inv-tools">
+                                    <button type="button" class="btn btn-primary inv-btn" onclick="rfPrint()">Print referral slip</button>
+                                    <button type="button" class="btn outline-btn inv-btn" onclick="rfCloseDetail()">Close</button>
+                                </div>
+                            </div>
+                            <div id="rfDetailBody"></div>
+                        </section>
+
+                        <section class="records-card inv-card" aria-labelledby="rfListTitle">
+                            <div class="inv-head">
+                                <h2 id="rfListTitle" class="mp-section-title">Referrals</h2>
+                                <div class="inv-tools">
+                                    <label class="visually-hidden" for="rfSearch">Search patient or facility</label>
+                                    <input type="search" id="rfSearch" class="form-input inv-search" placeholder="Search patient or facility" maxlength="100">
+                                    <label class="visually-hidden" for="rfStatus">Status</label>
+                                    <select id="rfStatus" class="form-input pn-select">
+                                        <option value="OPEN">Open (pending or feedback)</option>
+                                        <option value="PENDING">Waiting for feedback</option>
+                                        <option value="FEEDBACK">Feedback received</option>
+                                        <option value="CLOSED">Closed</option>
+                                        <option value="CANCELLED">Cancelled</option>
+                                        <option value="ALL">All</option>
+                                    </select>
+                                    <label class="visually-hidden" for="rfUrgency">Urgency</label>
+                                    <select id="rfUrgency" class="form-input pn-select">
+                                        <option value="ALL">Any urgency</option>
+                                        <option value="ROUTINE">Routine</option>
+                                        <option value="URGENT">Urgent</option>
+                                        <option value="EMERGENCY">Emergency</option>
+                                    </select>
+                                    <label class="inv-check"><input type="checkbox" id="rfOverdue"> Feedback overdue only</label>
+                                </div>
+                            </div>
+                            <p class="field-help" style="margin-top:0;">To refer a patient, open their profile and choose <strong>Refer patient</strong>.</p>
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead><tr><th scope="col">Date</th><th scope="col">Patient</th><th scope="col">Referred to</th><th scope="col">Reason</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+                                    <tbody id="rfBody"><tr><td colspan="6" class="mp-empty">Loading…</td></tr></tbody>
+                                </table>
+                            </div>
+                        </section>
+                    </div>
+
+                    <!-- NCD monitoring: hypertension and diabetes (Admin, Nurse, Doctor). -->
+                    <div id="tab-ncd" style="display: none; padding: 20px;">
+                        <div class="inv-summary" id="ncSummary" aria-live="polite"></div>
+
+                        <section class="records-card inv-card" aria-labelledby="ncListTitle">
+                            <div class="inv-head">
+                                <h2 id="ncListTitle" class="mp-section-title">Patients followed</h2>
+                                <div class="inv-tools">
+                                    <label class="visually-hidden" for="ncSearch">Search patient</label>
+                                    <input type="search" id="ncSearch" class="form-input inv-search" placeholder="Search patient name" maxlength="100">
+                                    <label class="visually-hidden" for="ncCondition">Condition</label>
+                                    <select id="ncCondition" class="form-input pn-select">
+                                        <option value="ALL">All conditions</option>
+                                        <option value="HYPERTENSION">Hypertension</option>
+                                        <option value="DIABETES">Diabetes</option>
+                                    </select>
+                                    <label class="visually-hidden" for="ncStatus">Status</label>
+                                    <select id="ncStatus" class="form-input pn-select">
+                                        <option value="ACTIVE">Followed now</option>
+                                        <option value="MONITORING">Monitoring (not diagnosed)</option>
+                                        <option value="CONFIRMED">Confirmed by doctor</option>
+                                        <option value="RULED_OUT">Ruled out by doctor</option>
+                                        <option value="INACTIVE">Follow-up stopped</option>
+                                        <option value="ALL">All</option>
+                                    </select>
+                                    <label class="inv-check"><input type="checkbox" id="ncOverdue"> Follow-up overdue only</label>
+                                </div>
+                            </div>
+                            <p class="field-help" style="margin-top:0;">To start, open the patient's profile and choose <strong>NCD monitoring</strong>. Readings are shown as measured; the system does not label them.</p>
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead><tr><th scope="col">Patient</th><th scope="col">Condition</th><th scope="col">Latest BP</th><th scope="col">Latest glucose</th><th scope="col">Next follow-up</th><th scope="col">Referral</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+                                    <tbody id="ncBody"><tr><td colspan="7" class="mp-empty">Loading…</td></tr></tbody>
+                                </table>
+                            </div>
+                        </section>
+
+                        <section class="records-card inv-card" id="ncDetail" hidden aria-labelledby="ncDetailTitle">
+                            <div class="inv-head">
+                                <div>
+                                    <h2 id="ncDetailTitle" class="mp-section-title" style="margin-bottom:2px;"></h2>
+                                    <p class="mp-room-sub" id="ncDetailSub"></p>
+                                </div>
+                                <div class="inv-tools">
+                                    <button type="button" class="btn outline-btn inv-btn" onclick="ncOpenProfile()">Patient profile</button>
+                                    <button type="button" class="btn outline-btn inv-btn" onclick="ncClose()">Close</button>
+                                </div>
+                            </div>
+                            <div id="ncDetailBody"></div>
                         </section>
                     </div>
 
@@ -1119,6 +1245,12 @@
                                         </button>
                                         <button type="button" class="profile-form-link" onclick="immunizationForProfile()">
                                             • Immunization &amp; growth
+                                        </button>
+                                        <button type="button" class="profile-form-link" onclick="ncdForProfile()">
+                                            • NCD monitoring (BP / glucose)
+                                        </button>
+                                        <button type="button" class="profile-form-link" onclick="referForProfile()">
+                                            • Refer patient
                                         </button>
                                         <button type="button" class="profile-form-link" onclick="dispenseForProfile()">
                                             • Dispense medicine
