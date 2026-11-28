@@ -191,6 +191,33 @@ used by **CALL NEXT**; it does not display patient names or reasons.
 The Docker image sets `TZ=Asia/Manila` so "today" and ticket times follow
 Philippine time on hosts that run in UTC (such as Railway).
 
+## Kiosk ticket printer
+
+Walk-in and appointment slips are printed from the kiosk browser
+(`printQueueTicket` in `wwwroot/js/site.js`) as a 58 mm HTML page, so the
+printer must be attached to the kiosk PC, not the server.
+
+1. Install the Xprinter receipt driver (the OC-58IIH is an XP-58IIH-class
+   printer; driver from the XP-58IIH page on xprintertech.com). Choose the
+   58 mm / XP-58 model and the printer's USB port (e.g. `USB004`). Do not use
+   "Generic / Text Only": it drops the large queue number and formatting.
+2. In **Printing Preferences**, set the paper size to the 58 mm roll
+   (continuous) size. A Letter/A4 page size causes a long blank feed after
+   every ticket.
+3. Make it the Windows default printer and turn off
+   "Let Windows manage my default printer".
+4. Start the browser in kiosk mode with silent printing (close other browser
+   windows first, or the flag is ignored):
+
+```text
+msedge.exe --kiosk http://<server>/ --edge-kiosk-type=fullscreen --kiosk-printing
+```
+
+5. Sign that browser in with a **Kiosk** account.
+
+The time printed on a slip is the ticket's server `CreatedAt` (clinic time,
+Asia/Manila), so reprints show the original issue time.
+
 ## Railway deployment (demo)
 
 The root `Dockerfile` publishes the .NET app and listens on Railway's `PORT`.

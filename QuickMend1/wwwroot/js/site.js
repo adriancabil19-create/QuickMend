@@ -136,7 +136,14 @@ function resetAllData() {
 // --- THERMAL PRINTER LOGIC ---
 // appointment: { date, time?, confirmed? } for online tickets.
 // note: extra line under the number (e.g. "Patients ahead of you: 3").
-function printQueueTicket(queueNumber, type, appointment = null, note = null) {
+// issuedAt: the ticket's server createdAt, so the slip (and any reprint)
+// shows when it was actually issued rather than the kiosk PC's clock.
+//
+// Kiosk setup (see README "Kiosk ticket printer"): 58 mm thermal printer
+// (OC-58IIH) with its vendor driver, paper size set to 58 mm roll, set as the
+// Windows default printer, and the browser started with --kiosk-printing so
+// tickets print without a dialog.
+function printQueueTicket(queueNumber, type, appointment = null, note = null, issuedAt = null) {
     let iframe = document.getElementById('printFrame');
     if (!iframe) {
         iframe = document.createElement('iframe');
@@ -159,7 +166,7 @@ function printQueueTicket(queueNumber, type, appointment = null, note = null) {
         <html>
             <head>
                 <style>
-                    /* Xprinter XP-58: 58mm roll, ~48mm printable width */
+                    /* 58mm thermal roll (OC-58IIH), ~48mm printable width */
                     @page { margin: 0; size: 58mm auto; }
                     html, body {
                         margin: 0; padding: 0; height: auto;
@@ -192,7 +199,7 @@ function printQueueTicket(queueNumber, type, appointment = null, note = null) {
                         ? 'Confirmed appointment. Please check in at the reception when you arrive.<br>'
                         : 'Request only. The receptionist will call you to set your appointment time.<br>')
                     : 'Please wait for your number.<br>'}
-                    ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    ${escapeHtml(formatTicketStamp(issuedAt))}
                 </div>
             </body>
         </html>
@@ -210,6 +217,23 @@ function printQueueTicket(queueNumber, type, appointment = null, note = null) {
         // spooler, so a leftover frame can't affect the next ticket.
         setTimeout(() => { iframe.remove(); }, 1000);
     }, 300);
+}
+
+// Ticket date/time in clinic (Asia/Manila) time. The server stores
+// createdAt as Manila wall-clock time without an offset, so its digits are
+// used as-is; parsing it with new Date() would shift it on a kiosk PC set to
+// another timezone. Without a server time, "now" is shown in Manila time.
+function formatTicketStamp(issuedAt) {
+    const pad = n => String(n).padStart(2, '0');
+    const m = typeof issuedAt === 'string' && issuedAt.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    if (m) {
+        const h = Number(m[4]);
+        return `${m[2]}/${m[3]}/${m[1]} ${pad(h % 12 || 12)}:${m[5]} ${h < 12 ? 'AM' : 'PM'}`;
+    }
+    return new Date().toLocaleString('en-US', {
+        timeZone: 'Asia/Manila', month: '2-digit', day: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+    }).replace(',', '');
 }
 
 // --- Global View Controllers ---
@@ -1630,9 +1654,9 @@ async function reprintTicket(queueNum, date) {
             date: formatLongDate(p.preferredDate || ticketDate(p)),
             time: formatTime(p.scheduledTime),
             confirmed: p.status !== 'PENDING'
-        });
+        }, null, p.createdAt);
     } else {
-        printQueueTicket(p.queueNum, 'Walk-in');
+        printQueueTicket(p.queueNum, 'Walk-in', null, null, p.createdAt);
     }
 }
 
@@ -1750,7 +1774,7 @@ document.getElementById('registrationForm').addEventListener('submit', async fun
     const priorityNote = ticket.priorityPending
         ? t('showId', { what: ticket.patientCategory === 'Pregnant' ? t('prenatal') : t('idOf', { c: ticket.patientCategory }) })
         : null;
-    printQueueTicket(ticket.queueNum, "Walk-in", null, [aheadText, ticket.priorityPending ? `${ticket.patientCategory}: show ID at reception` : null].filter(Boolean).join(' '));
+    printQueueTicket(ticket.queueNum, "Walk-in", null, [aheadText, ticket.priorityPending ? `${ticket.patientCategory}: show ID at reception` : null].filter(Boolean).join(' '), ticket.createdAt);
     form.reset();
     document.getElementById('walkInAge').value = '';
     showTicketDialog({
@@ -1759,7 +1783,7 @@ document.getElementById('registrationForm').addEventListener('submit', async fun
         lines: [aheadText, t('waitHere')],
         note: priorityNote,
         printLabel: t('printAgain'),
-        onPrint: () => printQueueTicket(ticket.queueNum, "Walk-in", null, aheadText)
+        onPrint: () => printQueueTicket(ticket.queueNum, "Walk-in", null, aheadText, ticket.createdAt)
     });
     if (currentUser && !isKiosk()) { updateDashboardStats(); updateQueueUI(); }
 });
@@ -1797,7 +1821,7 @@ document.getElementById('onlineRegistrationForm').addEventListener('submit', asy
     if (!ticket) return;
 
     const contact = val('onlineContact');
-    latestAppointmentRequest = { queueNum: ticket.queueNum, date: formatLongDate(preferredDate) };
+    latestAppointmentRequest = { queueNum: ticket.queueNum, date: formatLongDate(preferredDate), createdAt: ticket.createdAt };
     form.reset();
     document.getElementById('onlineAge').value = '';
     showTicketDialog({
@@ -2022,7 +2046,7 @@ async function updateDashboardStats() {
 
 function printAppointmentRequest() {
     if (!latestAppointmentRequest) return;
-    printQueueTicket(latestAppointmentRequest.queueNum, 'Appointment Request', latestAppointmentRequest);
+    printQueueTicket(latestAppointmentRequest.queueNum, 'Appointment Request', latestAppointmentRequest, null, latestAppointmentRequest.createdAt);
 }
 
 function closeQueueModal() {
