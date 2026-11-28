@@ -8,3 +8,6 @@ publish/
 .env.*
 !.env.example
 
+
+# Published kiosk app (exe + kiosk.json with the device key)
+dist/
