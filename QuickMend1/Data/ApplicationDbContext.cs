@@ -140,6 +140,9 @@ namespace QuickMend1.Data
                 e.Property(x => x.IsActive).HasColumnName("is_active");
                 e.Property(x => x.CreatedAt).HasColumnName("created_at");
                 e.Property(x => x.SecurityStamp).HasColumnName("security_stamp").HasMaxLength(64);
+                e.Property(x => x.AssignedRoom).HasColumnName("assigned_room").HasMaxLength(30);
+                e.Property(x => x.OnDuty).HasColumnName("on_duty");
+                e.Property(x => x.OnDutySince).HasColumnName("on_duty_since");
                 e.HasIndex(x => x.Username).IsUnique();
             });
         }

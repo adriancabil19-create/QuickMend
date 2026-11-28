@@ -123,9 +123,18 @@
                     id, class: 'form-input', type: opts.input.type || 'text',
                     autocomplete: opts.input.autocomplete || 'off',
                     minlength: opts.input.minLength ? String(opts.input.minLength) : null,
+                    maxlength: opts.input.maxLength ? String(opts.input.maxLength) : null,
+                    list: opts.input.suggestions ? 'askInputList' : null,
                     'aria-describedby': opts.input.help ? 'askInputHelp' : null
                 });
+                if (opts.input.value) valueInput.value = opts.input.value;
                 form.appendChild(valueInput);
+                // Optional suggestions (e.g. existing room names); any value is still allowed.
+                if (opts.input.suggestions) {
+                    const list = el('datalist', { id: 'askInputList' });
+                    opts.input.suggestions.forEach(s => list.appendChild(el('option', { value: s })));
+                    form.appendChild(list);
+                }
                 if (opts.input.help) form.appendChild(el('p', { id: 'askInputHelp', class: 'ask-help' }, opts.input.help));
             }
 

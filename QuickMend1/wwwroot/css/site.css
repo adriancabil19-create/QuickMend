@@ -2408,6 +2408,18 @@ button.menu-item:hover, button.menu-item.active { background: rgb(255 255 255 / 
 .room-state small { display: block; color: var(--ink-3); font-size: 0.85rem; }
 .room-card.is-ready .room-state { color: var(--success); font-weight: 700; }
 .room-card .q-btn { justify-self: start; }
+.room-card.is-off { background: var(--canvas); border-style: dashed; }
+.room-card.is-off .room-state { color: var(--ink-3); }
+.room-staff { margin: 0; font-size: 0.85rem; color: var(--ink-2); }
+.room-staff em { font-style: normal; font-weight: 700; }
+.room-staff .is-in em { color: var(--success); }
+.room-staff .is-out em { color: var(--ink-3); }
+.my-room-duty { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 10px 12px; margin-bottom: 14px; border-radius: var(--radius); border: 1px solid var(--line); }
+.my-room-duty p { margin: 0; }
+.my-room-duty small { display: block; color: var(--ink-3); font-size: 0.85rem; }
+.my-room-duty.is-in { border-color: var(--success); background: var(--success-tint); }
+.my-room-duty .btn { margin: 0; }
 
 /* My room (doctor / nurse) */
 .my-room-card { padding: 20px; margin-bottom: 16px; }
@@ -2415,6 +2427,7 @@ button.menu-item:hover, button.menu-item.active { background: rgb(255 255 255 / 
 .my-room-title { margin: 0; font-size: 1.2rem; }
 .my-room-pick { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink-2); }
 .my-room-pick .form-input { width: auto; min-width: 140px; margin: 0; }
+.my-room-label { margin: 0 0 4px; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
 .my-room-body { margin-top: 14px; }
 .my-room-now { margin: 0 0 14px; font-size: 1.15rem; }
 .my-room-now small { display: block; color: var(--ink-3); font-size: 0.9rem; margin-top: 2px; }

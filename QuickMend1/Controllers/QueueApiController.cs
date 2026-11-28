@@ -43,13 +43,73 @@ namespace QuickMend1.Controllers
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-        private List<string> Rooms => ConfiguredRooms(_config);
+        // All consultation rooms: the configured ones, plus any room the Admin
+        // assigned to an active doctor or nurse account (a new doctor can get
+        // a new room, e.g. "Room 3"). Configured rooms keep their order.
+        public static async Task<List<string>> AllRoomsAsync(ApplicationDbContext db, IConfiguration config)
+        {
+            var rooms = ConfiguredRooms(config);
+            var assigned = await db.StaffUsers.AsNoTracking()
+                .Where(u => u.IsActive && u.AssignedRoom != null && (u.Role == "Doctor" || u.Role == "Nurse"))
+                .Select(u => u.AssignedRoom!)
+                .Distinct()
+                .ToListAsync();
+            foreach (var r in assigned.OrderBy(r => r.Length).ThenBy(r => r, StringComparer.OrdinalIgnoreCase))
+                if (!rooms.Contains(r, StringComparer.OrdinalIgnoreCase)) rooms.Add(r);
+            return rooms;
+        }
+
+        private Task<List<string>> GetRoomsAsync() => AllRoomsAsync(_db, _config);
+
+        // Room names: 1-30 letters, numbers, spaces, '-', '.', '#'.
+        public static string? CleanRoomName(string? value)
+        {
+            var name = string.Join(' ', (value ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            if (name.Length is 0 or > 30) return null;
+            return name.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '.' or '#') ? name : null;
+        }
+
+        // The room assigned to the signed-in doctor/nurse (read from the
+        // database each time, so a change by the Admin applies at once).
+        private async Task<string?> MyAssignedRoomAsync()
+        {
+            var me = User.Identity?.Name;
+            if (string.IsNullOrEmpty(me)) return null;
+            return await _db.StaffUsers.AsNoTracking()
+                .Where(u => u.Username == me).Select(u => u.AssignedRoom).FirstOrDefaultAsync();
+        }
+
+        // Doctors/nurses assigned to each room and whether they are In.
+        private async Task<Dictionary<string, List<(string Name, string Role, bool OnDuty, DateTime? Since)>>> RoomStaffAsync()
+        {
+            var staff = await _db.StaffUsers.AsNoTracking()
+                .Where(u => u.IsActive && u.AssignedRoom != null && (u.Role == "Doctor" || u.Role == "Nurse"))
+                .Select(u => new { u.Username, u.FullName, u.Role, u.AssignedRoom, u.OnDuty, u.OnDutySince })
+                .ToListAsync();
+            return staff
+                .GroupBy(u => u.AssignedRoom!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g
+                    .OrderByDescending(u => u.Role == "Doctor").ThenBy(u => u.FullName ?? u.Username)
+                    .Select(u => (u.FullName ?? u.Username, u.Role, u.OnDuty, u.OnDutySince)).ToList(),
+                    StringComparer.OrdinalIgnoreCase);
+        }
+
+        // A room with assigned doctors/nurses takes patients only while at
+        // least one of them is In. Rooms nobody is assigned to work as before.
+        private static bool IsRoomAvailable(Dictionary<string, List<(string Name, string Role, bool OnDuty, DateTime? Since)>> staff, string room) =>
+            !staff.TryGetValue(room, out var people) || people.Count == 0 || people.Any(p => p.OnDuty);
+
+        private async Task<string?> RoomClosedErrorAsync(string? room)
+        {
+            if (room == null) return null;
+            return IsRoomAvailable(await RoomStaffAsync(), room) ? null
+                : $"Nobody is In for {room} right now (the doctor/nurse is Out). Choose another room.";
+        }
 
         // The room a call goes to: the one asked for, or the only room.
-        private string? ResolveRoom(string? requested, out string? error)
+        private static string? ResolveRoom(List<string> rooms, string? requested, out string? error)
         {
             error = null;
-            var rooms = Rooms;
             if (!string.IsNullOrWhiteSpace(requested))
             {
                 var match = rooms.FirstOrDefault(r => string.Equals(r, requested.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -64,8 +124,9 @@ namespace QuickMend1.Controllers
         // Room status for staff screens: who is in each room, or since when it is free.
         private async Task<List<object>> RoomStatusAsync()
         {
-            var rooms = Rooms;
+            var rooms = await GetRoomsAsync();
             var rows = await _db.ConsultRooms.AsNoTracking().Where(r => rooms.Contains(r.Name)).ToListAsync();
+            var staff = await RoomStaffAsync();
             var ids = rows.Where(r => r.CurrentTicketId != null).Select(r => r.CurrentTicketId!.Value).ToList();
             var current = await _db.QueueTickets.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync();
             return rooms.Select(name =>
@@ -80,7 +141,11 @@ namespace QuickMend1.Controllers
                     ready = row == null || row.IsReady,
                     row?.ReadySince,
                     row?.ReadyBy,
-                    current = t == null ? null : new { t.QueueNum, t.PatientName, t.ServedAt, t.TicketType }
+                    current = t == null ? null : new { t.QueueNum, t.PatientName, t.ServedAt, t.TicketType },
+                    // Who works in this room and who is In; closed rooms get no patients.
+                    available = IsRoomAvailable(staff, name),
+                    staff = (staff.TryGetValue(name, out var people) ? people : new())
+                        .Select(p => new { name = p.Name, role = p.Role, onDuty = p.OnDuty, since = p.Since })
                 };
             }).ToList();
         }
@@ -559,7 +624,12 @@ namespace QuickMend1.Controllers
                     canUndo = t.ServedAt >= DateTime.Now - UndoCallWindow
                 }),
                 undoCallMinutes = (int)UndoCallWindow.TotalMinutes,
-                rooms = await RoomStatusAsync()
+                rooms = await RoomStatusAsync(),
+                // Doctor/Nurse: the room the Admin assigned them (null = none yet).
+                myRoom = User.IsInRole("Doctor") || User.IsInRole("Nurse") ? await MyAssignedRoomAsync() : null,
+                myOnDuty = User.IsInRole("Doctor") || User.IsInRole("Nurse")
+                    ? await _db.StaffUsers.AsNoTracking().Where(u => u.Username == User.Identity!.Name).Select(u => u.OnDuty).FirstOrDefaultAsync()
+                    : false
             });
         }
 
@@ -791,7 +861,7 @@ namespace QuickMend1.Controllers
                 nowServingDone = day.Where(t => t.Status == Served && t.ServedAt != null)
                     .OrderByDescending(t => t.ServedAt).ThenByDescending(t => t.Id)
                     .Select(t => t.ConsultDoneAt != null).FirstOrDefault(),
-                rooms = Rooms.Select(r => new
+                rooms = (await GetRoomsAsync()).Select(r => new
                 {
                     name = r,
                     queueNum = day.Where(t => t.Status == Served && t.Room == r && t.ConsultDoneAt == null && t.ServedAt != null)
@@ -933,8 +1003,10 @@ namespace QuickMend1.Controllers
         {
             if (!TryParseServiceDate(date, out var d))
                 return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
-            var target = ResolveRoom(room, out var roomError);
+            var target = ResolveRoom(await GetRoomsAsync(), room, out var roomError);
             if (roomError != null) return BadRequest(new { error = roomError });
+            var closed = await RoomClosedErrorAsync(target);
+            if (closed != null) return Conflict(new { error = closed });
 
             // Retry a couple of times in case another receptionist called the
             // same patient a moment earlier (the guarded update fails for one).
@@ -961,8 +1033,10 @@ namespace QuickMend1.Controllers
         [HttpPost("call/{queueNum}")]
         public async Task<IActionResult> CallPatient(string queueNum, [FromQuery] string? date, [FromQuery] string? room)
         {
-            var target = ResolveRoom(room, out var roomError);
+            var target = ResolveRoom(await GetRoomsAsync(), room, out var roomError);
             if (roomError != null) return BadRequest(new { error = roomError });
+            var closed = await RoomClosedErrorAsync(target);
+            if (closed != null) return Conflict(new { error = closed });
             return await ChangeStatusAsync(queueNum, date, new[] { Waiting }, Served,
                 target != null ? $"Called to {target} (out of order)" : null, sameDayOnly: false,
                 "Only patients who are in line (waiting) can be called. Confirm and check in online patients first.", room: target);
@@ -979,8 +1053,14 @@ namespace QuickMend1.Controllers
             // desk then calls the next patient to it.
             if (!(User.IsInRole("Doctor") || User.IsInRole("Nurse")))
                 return StatusCode(StatusCodes.Status403Forbidden, new { error = "Only the doctor or nurse in the room can mark it as done." });
-            var name = Rooms.FirstOrDefault(r => string.Equals(r, room, StringComparison.OrdinalIgnoreCase));
+            var name = (await GetRoomsAsync()).FirstOrDefault(r => string.Equals(r, room, StringComparison.OrdinalIgnoreCase));
             if (name == null) return NotFound(new { error = "That room does not exist." });
+            // Each doctor/nurse manages only the room the Admin assigned them.
+            var mine = await MyAssignedRoomAsync();
+            if (mine == null)
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "You have no room assigned yet. Ask the Admin to assign your room." });
+            if (!string.Equals(mine, name, StringComparison.OrdinalIgnoreCase))
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = $"You are assigned to {mine}, so you can only mark {mine} as done." });
 
             var now = DateTime.Now;
             var row = await _db.ConsultRooms.FirstOrDefaultAsync(r => r.Name == name);

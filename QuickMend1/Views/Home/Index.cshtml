@@ -337,14 +337,11 @@
                         <!-- One button for both lanes: fills the gap when an online patient is late. -->
                         <p id="queueStale" class="queue-stale" role="status" hidden></p>
 
-                        <!-- Doctor / nurse: their consultation room and the Done button. -->
+                        <!-- Doctor / nurse: the room the Admin assigned them and the Done button. -->
                         <section class="records-card my-room-card" id="myRoomCard" aria-labelledby="myRoomTitle" hidden>
                             <div class="my-room-head">
                                 <h2 id="myRoomTitle" class="my-room-title">My room</h2>
-                                <label class="my-room-pick">
-                                    <span>Room</span>
-                                    <select id="myRoomSelect" class="form-input"></select>
-                                </label>
+                                <span id="myRoomName" class="my-room-pick"></span>
                             </div>
                             <div id="myRoomBody" class="my-room-body" aria-live="polite"></div>
                         </section>
@@ -662,6 +659,12 @@
                                             <option value="Kiosk">Kiosk (registration screen only)</option>
                                         </select>
                                     </div>
+                                    <div id="newUserRoomField" hidden>
+                                        <label class="field-label" for="newUserRoom">Room</label>
+                                        <input type="text" id="newUserRoom" class="form-input" list="roomOptions" maxlength="30" placeholder="Room 1" aria-describedby="newUserRoomHelp">
+                                        <datalist id="roomOptions"></datalist>
+                                        <p id="newUserRoomHelp" class="field-help">They only see this room. A new name adds a room.</p>
+                                    </div>
                                     <button type="submit" class="btn primary-btn user-add-btn">Add Account</button>
                                 </form>
                             </div>
@@ -673,12 +676,13 @@
                                             <th>Username</th>
                                             <th>Full name</th>
                                             <th>Role</th>
+                                            <th>Room</th>
                                             <th>Status</th>
                                             <th>Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody id="usersTableBody">
-                                        <tr><td colspan="5" style="text-align: center; padding: 20px; color: var(--ink-3); font-style: italic;">Loading...</td></tr>
+                                        <tr><td colspan="6" style="text-align: center; padding: 20px; color: var(--ink-3); font-style: italic;">Loading...</td></tr>
                                     </tbody>
                                 </table>
                             </div>

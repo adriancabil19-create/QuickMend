@@ -88,6 +88,23 @@ schema upgrades.
 Configure actual appointment capacity and confirmation operations with the
 clinic before presenting the request as a guaranteed booking.
 
+## Rooms, assigned doctors/nurses and In/Out
+
+- When the Admin creates a **Doctor** or **Nurse** account, they assign a
+  **room** (Staff accounts, Room field). Typing a new name (e.g. "Room 3")
+  adds that room. A nurse assisting a doctor gets the doctor's room. The
+  Admin can move them later with **Change Room**.
+- Doctors and nurses see only **their** room in **My room**, with the patient
+  they are attending shown as **Assisting**, and can only press **Done** for
+  that room (enforced by the server).
+- Each doctor/nurse presses **Time in** when they start and **Time out** when
+  they leave; signing out also sets Out. A room whose assigned doctors/nurses
+  are all **Out** shows as **Out** on the receptionist's screen and cannot be
+  sent patients (the server refuses the call). Rooms nobody is assigned to
+  work as before.
+- Rooms come from `Clinic:Rooms` plus every room assigned to an active doctor
+  or nurse.
+
 ## Queue workflow
 
 Walk-in and online are separate lanes with their own numbers (`W-01`, `ON-01`),

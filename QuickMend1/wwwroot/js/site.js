@@ -504,7 +504,7 @@ async function loadUsersList() {
         const users = await res.json();
         staffUsersCache = users;
         if (users.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--ink-3); font-style:italic;">No accounts yet.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:20px; color:var(--ink-3); font-style:italic;">No accounts yet.</td></tr>`;
             return;
         }
         tbody.innerHTML = users.map(u => `
@@ -512,8 +512,12 @@ async function loadUsersList() {
                 <td>${escapeHtml(u.username)}</td>
                 <td>${escapeHtml(u.fullName || '')}</td>
                 <td>${escapeHtml(u.role)}</td>
+                <td>${isClinicianRole(u.role)
+                    ? (u.assignedRoom ? `${escapeHtml(u.assignedRoom)} · ${u.onDuty ? '<span style="color:var(--success); font-weight:bold;">In</span>' : '<span style="color:var(--ink-3);">Out</span>'}` : '<span style="color:var(--danger);">Not assigned</span>')
+                    : '<span style="color:var(--ink-3);">-</span>'}</td>
                 <td>${u.isActive ? '<span style="color:var(--success); font-weight:bold;">Active</span>' : '<span style="color:var(--danger);">Deactivated</span>'}</td>
                 <td>
+                    ${isClinicianRole(u.role) ? `<button type="button" class="user-action-btn reset" onclick="changeUserRoom(${u.id})">Change Room</button>` : ''}
                     <button type="button" class="user-action-btn reset" onclick="resetUserPassword(${u.id})">Reset Password</button>
                     ${u.isActive
                 ? `<button type="button" class="user-action-btn toggle" onclick="deactivateUser(${u.id})">Deactivate</button>`
@@ -523,7 +527,57 @@ async function loadUsersList() {
             </tr>`).join('');
     } catch (err) {
         console.error(err);
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--danger);">Could not reach the server.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:20px; color:var(--danger);">Could not reach the server.</td></tr>`;
+    }
+    await loadRoomOptions();
+}
+
+// --- Room assignment (Admin) ---
+// Each doctor/nurse account has one room. They see and manage only that
+// room; a nurse assisting a doctor gets the doctor's room.
+function isClinicianRole(role) { return role === 'Doctor' || role === 'Nurse'; }
+let roomNamesCache = [];
+
+async function loadRoomOptions() {
+    try {
+        const res = await fetch('/api/auth/rooms');
+        if (!res.ok) return;
+        roomNamesCache = await res.json();
+        const list = document.getElementById('roomOptions');
+        if (list) list.innerHTML = roomNamesCache.map(r => `<option value="${escapeHtml(r)}"></option>`).join('');
+    } catch (err) { console.error(err); }
+}
+
+function syncNewUserRoomField() {
+    const role = document.getElementById('newUserRole');
+    const field = document.getElementById('newUserRoomField');
+    const input = document.getElementById('newUserRoom');
+    if (!role || !field || !input) return;
+    const show = isClinicianRole(role.value);
+    field.hidden = !show;
+    input.required = show;
+}
+document.addEventListener('DOMContentLoaded', () => {
+    const role = document.getElementById('newUserRole');
+    if (role) { role.addEventListener('change', syncNewUserRoomField); syncNewUserRoomField(); }
+});
+
+async function changeUserRoom(id) {
+    const user = findStaffUser(id);
+    if (!user) return;
+    const result = await askConfirm({
+        title: `Room for ${user.username}`,
+        message: `${user.role}s see and manage only their own room. To have a nurse assist a doctor, give them the same room.`,
+        input: { label: 'Room', value: user.assignedRoom || '', maxLength: 30, suggestions: roomNamesCache, minLength: 1,
+                 help: 'Pick an existing room or type a new name (for example Room 3).',
+                 tooShort: 'Enter a room name.' },
+        confirmLabel: 'Save room'
+    });
+    if (!result) return;
+    const room = result.value.trim();
+    if (await callUserApi(`/api/auth/users/${id}/room`, 'POST', { room })) {
+        notify(`${user.username} is now assigned to ${room}.`, 'success');
+        await loadUsersList();
     }
 }
 
@@ -607,6 +661,12 @@ document.addEventListener("DOMContentLoaded", function () {
             const fullName = document.getElementById('newUserFullName').value;
             const password = document.getElementById('newUserPassword').value;
             const role = document.getElementById('newUserRole').value;
+            const assignedRoom = isClinicianRole(role) ? document.getElementById('newUserRoom').value.trim() : null;
+            if (isClinicianRole(role) && !assignedRoom) {
+                notify('Choose the room this doctor or nurse works in (for example Room 1).', 'error');
+                document.getElementById('newUserRoom').focus();
+                return;
+            }
             if (password.length < PASSWORD_MIN) {
                 notify(`The password must be at least ${PASSWORD_MIN} characters.`, 'error');
                 document.getElementById('newUserPassword').focus();
@@ -617,12 +677,13 @@ document.addEventListener("DOMContentLoaded", function () {
                     const res = await fetch('/api/auth/users', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ username, fullName, password, role })
+                        body: JSON.stringify({ username, fullName, password, role, assignedRoom })
                     });
                     const data = await res.json().catch(() => ({}));
                     if (!res.ok) { notify(data.error || "Could not create the account.", 'error'); return; }
                     createUserForm.reset();
-                    notify(`Account ${username} (${role}) created.`, 'success');
+                    syncNewUserRoomField();
+                    notify(`Account ${username} (${role}${assignedRoom ? ', ' + assignedRoom : ''}) created.`, 'success');
                     await loadUsersList();
                 } catch (err) {
                     console.error(err);
@@ -939,14 +1000,17 @@ function applyQueueRoleUI() {
 // sees the room as ready and calls the next patient to it.
 let lastRooms = [];
 let roomsSeen = false;
-const MY_ROOM_KEY = 'quickmend_my_room';
+// The room the Admin assigned to the signed-in doctor/nurse (from the server)
+// and whether they are In (on duty) or Out.
+let myAssignedRoom = null;
+let myOnDuty = false;
 function isClinician() { return !!currentUser && ['Doctor', 'Nurse'].includes(currentUser.role); }
 function roomTime(ts) { return ts ? new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''; }
 
 function renderRooms(rooms) {
     // Tell the desk the moment a room becomes free.
     if (roomsSeen && canControlQueue()) {
-        rooms.filter(r => r.ready && !(lastRooms.find(o => o.name === r.name) || {}).ready).forEach(r =>
+        rooms.filter(r => r.ready && r.available !== false && !(lastRooms.find(o => o.name === r.name) || {}).ready).forEach(r =>
             notify(`${r.name} is ready for the next patient${r.readyBy ? ' (' + r.readyBy + ')' : ''}.`, 'success', {
                 action: { label: `Call next to ${r.name}`, run: () => callNextPatient(null, r.name) }, duration: 20000
             }));
@@ -958,9 +1022,12 @@ function renderRooms(rooms) {
     if (strip) {
         strip.hidden = rooms.length === 0;
         setRows(strip, rooms.map(r => `
-            <div class="room-card ${r.ready ? 'is-ready' : 'is-busy'}">
+            <div class="room-card ${r.available === false ? 'is-off' : r.ready ? 'is-ready' : 'is-busy'}">
                 <p class="room-name">${escapeHtml(r.name)}</p>
-                ${r.ready
+                ${roomStaffLine(r)}
+                ${r.available === false
+                    ? `<p class="room-state">Out · no doctor or nurse is in<small>Patients are not sent here until someone times in.</small></p>`
+                    : r.ready
                     ? `<p class="room-state">Ready${r.readySince ? ' since ' + escapeHtml(roomTime(r.readySince)) : ''}</p>
                        <button type="button" class="btn q-btn q-btn-primary" data-focus-key="room:${escapeHtml(r.name)}"
                            onclick="callNextPatient(this, '${escapeAttr(r.name)}')">Call next to ${escapeHtml(r.name)}</button>`
@@ -972,39 +1039,71 @@ function renderRooms(rooms) {
     renderMyRoom(rooms);
 }
 
+// Doctor/nurse: only the room the Admin assigned them. The patient they
+// are attending is shown as "Assisting".
+// "Dr. Santos (In) · Nurse Reyes (Out)" under the room name on the desk.
+function roomStaffLine(r) {
+    const staff = r.staff || [];
+    if (!staff.length) return '';
+    return `<p class="room-staff">${staff.map(p =>
+        `<span class="${p.onDuty ? 'is-in' : 'is-out'}">${escapeHtml(p.name)} <em>${p.onDuty ? 'In' : 'Out'}</em></span>`).join(' · ')}</p>`;
+}
+
+async function setMyDuty(onDuty, button) {
+    if (!onDuty) {
+        const ok = await askConfirm({
+            title: 'Time out?',
+            message: `While you are Out, the desk cannot send new patients to ${myAssignedRoom || 'your room'} (unless someone else in the room is In).`,
+            confirmLabel: 'Time out'
+        });
+        if (!ok) return;
+    }
+    await withBusy(button, 'Saving…', async () => {
+        try {
+            const res = await fetch('/api/auth/me/duty', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ onDuty })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) { notify(data.error || 'Could not update your status.', 'error'); return; }
+            myOnDuty = !!data.onDuty;
+            notify(myOnDuty ? `You are In. The desk can send patients to ${data.assignedRoom}.` : 'You are Out. No new patients will be sent to you.', 'success');
+        } catch (err) {
+            console.error(err);
+            notify('Could not reach the server. Your status was not changed.', 'error');
+        }
+    });
+    await updateQueueUI();
+}
+
 function renderMyRoom(rooms) {
     const card = document.getElementById('myRoomCard');
-    const select = document.getElementById('myRoomSelect');
+    const nameEl = document.getElementById('myRoomName');
     const body = document.getElementById('myRoomBody');
-    if (!card || !select || !body || !isClinician()) return;
-    const names = rooms.map(r => r.name);
-    let mine = localStorage.getItem(MY_ROOM_KEY);
-    if (!names.includes(mine)) mine = names[0] || '';
-    if (select.dataset.names !== names.join('|')) {
-        select.innerHTML = names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
-        select.dataset.names = names.join('|');
+    if (!card || !body || !isClinician()) return;
+    if (nameEl) nameEl.textContent = myAssignedRoom || '';
+    if (!myAssignedRoom) {
+        setRows(body, '<p class="my-room-status">No room assigned yet.</p><p class="my-room-help">Ask the Admin to assign your room under Staff accounts.</p>');
+        return;
     }
-    if (document.activeElement !== select) select.value = mine;
-    const room = rooms.find(r => r.name === select.value);
-    if (!room) { setRows(body, '<p class="room-state">No rooms are set up.</p>'); return; }
-    setRows(body, room.ready
+    const room = rooms.find(r => r.name.toLowerCase() === myAssignedRoom.toLowerCase());
+    if (!room) { setRows(body, `<p class="my-room-status">${escapeHtml(myAssignedRoom)} is not available right now.</p>`); return; }
+    const duty = `<div class="my-room-duty ${myOnDuty ? 'is-in' : 'is-out'}">
+            <p><strong>${myOnDuty ? 'You are In' : 'You are Out'}</strong>
+               <small>${myOnDuty ? 'The desk can send patients to your room.' : 'The desk will not send new patients to you.'}</small></p>
+            <button type="button" class="btn ${myOnDuty ? 'outline-btn' : 'btn-primary'}" data-focus-key="myduty"
+                onclick="setMyDuty(${!myOnDuty}, this)">${myOnDuty ? 'Time out' : 'Time in'}</button>
+        </div>`;
+    setRows(body, duty + (room.ready
         ? `<p class="my-room-status">Ready for the next patient${room.readySince ? ' since ' + escapeHtml(roomTime(room.readySince)) : ''}.</p>
            <p class="my-room-help">The reception desk has been told. The next patient's number will show on the monitor with “${escapeHtml(room.name)}”.</p>`
         : room.current
-            ? `<p class="my-room-now"><span class="my-room-num">${escapeHtml(room.current.queueNum)}</span> ${escapeHtml(room.current.patientName)}
+            ? `<p class="my-room-label">Assisting</p>
+               <p class="my-room-now"><span class="my-room-num">${escapeHtml(room.current.queueNum)}</span> ${escapeHtml(room.current.patientName)}
                    <small>called ${escapeHtml(roomTime(room.current.servedAt))}</small></p>
                <button type="button" class="btn btn-primary my-room-done" data-focus-key="mydone" onclick="markRoomDone('${escapeAttr(room.name)}', this)">Done, ready for next</button>`
             : `<p class="my-room-status">Busy.</p>
-               <button type="button" class="btn btn-primary my-room-done" data-focus-key="mydone" onclick="markRoomDone('${escapeAttr(room.name)}', this)">Ready for next patient</button>`);
+               <button type="button" class="btn btn-primary my-room-done" data-focus-key="mydone" onclick="markRoomDone('${escapeAttr(room.name)}', this)">Ready for next patient</button>`));
 }
-
-document.addEventListener('DOMContentLoaded', () => {
-    const select = document.getElementById('myRoomSelect');
-    if (select) select.addEventListener('change', () => {
-        localStorage.setItem(MY_ROOM_KEY, select.value);
-        renderMyRoom(lastRooms);
-    });
-});
 
 async function markRoomDone(room, button) {
     await withBusy(button, 'Saving…', async () => {
@@ -1026,8 +1125,14 @@ async function markRoomDone(room, button) {
 // Which room a call goes to: the ready room that has waited longest; if none
 // (or the clinic has several and none said ready) the receptionist chooses.
 async function chooseRoomForCall(queueNum) {
-    const rooms = lastRooms || [];
-    if (rooms.length === 0) return '';
+    const all = lastRooms || [];
+    if (all.length === 0) return '';
+    // Rooms whose doctor/nurse is Out get no patients.
+    const rooms = all.filter(r => r.available !== false);
+    if (rooms.length === 0) {
+        notify('No room has a doctor or nurse who is In right now. Ask them to press Time in.', 'error');
+        return null;
+    }
     if (rooms.length === 1) return rooms[0].name;
     const ready = rooms.filter(r => r.ready).sort((a, b) => String(a.readySince || '').localeCompare(String(b.readySince || '')));
     if (ready.length) return ready[0].name;
@@ -1183,6 +1288,8 @@ async function updateQueueUI() {
         setText('laneOnlineToConfirm', online.filter(p => p.status === 'PENDING').length);
         setText('laneClosedCount', closed.length);
         renderRecentlyCalled(data.recentlyCalled || [], data.undoCallMinutes || 10);
+        myAssignedRoom = data.myRoom || null;
+        myOnDuty = !!data.myOnDuty;
         renderRooms(data.rooms || []);
         setQueueStale(false);
         if (canControlQueue()) updateCallNextPreview(date);

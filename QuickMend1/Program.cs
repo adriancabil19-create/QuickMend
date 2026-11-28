@@ -232,7 +232,10 @@ using (var scope = app.Services.CreateScope())
         (Table: "queue_tickets", Column: "consult_done_at", Definition: "DATETIME NULL"),
         (Table: "patient_records", Column: "deleted_reason", Definition: "VARCHAR(255) NULL"),
         (Table: "patient_records", Column: "updated_by", Definition: "VARCHAR(50) NULL"),
-        (Table: "staff_users", Column: "security_stamp", Definition: "VARCHAR(64) NULL")
+        (Table: "staff_users", Column: "security_stamp", Definition: "VARCHAR(64) NULL"),
+        (Table: "staff_users", Column: "assigned_room", Definition: "VARCHAR(30) NULL"),
+        (Table: "staff_users", Column: "on_duty", Definition: "TINYINT(1) NOT NULL DEFAULT 0"),
+        (Table: "staff_users", Column: "on_duty_since", Definition: "DATETIME NULL")
     };
 
     var conn = db.Database.GetDbConnection();

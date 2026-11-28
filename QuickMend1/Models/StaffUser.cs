@@ -17,5 +17,16 @@ namespace QuickMend1.Models
         // Changes on every password reset; sessions signed in with an older
         // stamp are signed out on their next request.
         public string? SecurityStamp { get; set; }
+
+        // Doctor/Nurse only: the consultation room the Admin assigned. They
+        // see and manage only this room. A doctor and a nurse assisting them
+        // share the same room. A new name creates that room.
+        public string? AssignedRoom { get; set; }
+
+        // Doctor/Nurse: "In" (on duty in their room) or "Out". A room whose
+        // assigned doctors/nurses are all Out gets no patients. Signing out
+        // also sets Out.
+        public bool OnDuty { get; set; }
+        public DateTime? OnDutySince { get; set; }
     }
 }

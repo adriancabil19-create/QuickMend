@@ -54,9 +54,29 @@ namespace QuickMend1.Controllers
             Failures.AddOrUpdate(username, _ => (1, DateTime.UtcNow),
                 (_, f) => DateTime.UtcNow - f.First >= FailureWindow ? (1, DateTime.UtcNow) : (f.Count + 1, f.First));
 
-        public AuthApiController(ApplicationDbContext db)
+        private readonly IConfiguration _config;
+
+        public AuthApiController(ApplicationDbContext db, IConfiguration config)
         {
             _db = db;
+            _config = config;
+        }
+
+        private static bool IsClinicianRole(string? role) => role is "Doctor" or "Nurse";
+
+        // Validates a room for a doctor/nurse account. An existing room is
+        // matched regardless of case (so "room 1" becomes "Room 1"); any other
+        // valid name creates a new room.
+        private async Task<(string? room, string? error)> ResolveAssignedRoomAsync(string? requested)
+        {
+            if (string.IsNullOrWhiteSpace(requested))
+                return (null, "Choose the room this doctor or nurse works in (for example Room 1).");
+            var clean = QueueApiController.CleanRoomName(requested);
+            if (clean == null)
+                return (null, "Room name must be 1 to 30 letters, numbers or spaces (for example Room 3).");
+            var existing = (await QueueApiController.AllRoomsAsync(_db, _config))
+                .FirstOrDefault(x => string.Equals(x, clean, StringComparison.OrdinalIgnoreCase));
+            return (existing ?? clean, null);
         }
 
         public class LoginRequest
@@ -117,6 +137,12 @@ namespace QuickMend1.Controllers
         [AllowAnonymous]
         public async Task<IActionResult> Logout()
         {
+            // A doctor/nurse who signs out is Out: their room gets no new patients.
+            if (User.Identity?.IsAuthenticated == true && IsClinicianRole(User.FindFirstValue(ClaimTypes.Role)))
+            {
+                var me = await _db.StaffUsers.FirstOrDefaultAsync(u => u.Username == User.Identity!.Name);
+                if (me != null && me.OnDuty) { me.OnDuty = false; me.OnDutySince = null; await _db.SaveChangesAsync(); }
+            }
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Ok();
         }
@@ -125,17 +151,50 @@ namespace QuickMend1.Controllers
         // since the cookie survives a reload even though the JS state doesn't.
         [HttpGet("me")]
         [AllowAnonymous]
-        public IActionResult Me()
+        public async Task<IActionResult> Me()
         {
             if (User.Identity?.IsAuthenticated != true)
                 return NoContent();
 
+            var role = User.FindFirstValue(ClaimTypes.Role);
+            var name = User.Identity?.Name;
+            var duty = IsClinicianRole(role)
+                ? await _db.StaffUsers.AsNoTracking().Where(u => u.Username == name)
+                    .Select(u => new { u.AssignedRoom, u.OnDuty, u.OnDutySince }).FirstOrDefaultAsync()
+                : null;
             return Ok(new
             {
-                username = User.Identity?.Name,
-                role = User.FindFirstValue(ClaimTypes.Role),
-                fullName = User.FindFirstValue("FullName")
+                username = name,
+                role,
+                fullName = User.FindFirstValue("FullName"),
+                assignedRoom = duty?.AssignedRoom,
+                onDuty = duty?.OnDuty ?? false,
+                onDutySince = duty?.OnDutySince
             });
+        }
+
+        public class DutyRequest
+        {
+            public bool OnDuty { get; set; }
+        }
+
+        // Doctor/Nurse: "Time in" / "Time out" for their room. While nobody
+        // assigned to a room is In, the desk cannot send patients there.
+        [HttpPost("me/duty")]
+        [Authorize(Roles = "Doctor,Nurse")]
+        public async Task<IActionResult> SetDuty([FromBody] DutyRequest req)
+        {
+            var me = await _db.StaffUsers.FirstOrDefaultAsync(u => u.Username == User.Identity!.Name);
+            if (me == null) return NotFound(new { error = "Account not found." });
+            if (req.OnDuty && me.AssignedRoom == null)
+                return BadRequest(new { error = "You have no room assigned yet. Ask the Admin to assign your room." });
+            if (me.OnDuty != req.OnDuty)
+            {
+                me.OnDuty = req.OnDuty;
+                me.OnDutySince = req.OnDuty ? DateTime.Now : null;
+                await _db.SaveChangesAsync();
+            }
+            return Ok(new { onDuty = me.OnDuty, onDutySince = me.OnDutySince, assignedRoom = me.AssignedRoom });
         }
 
         public class CreateUserRequest
@@ -144,6 +203,7 @@ namespace QuickMend1.Controllers
             public string Password { get; set; } = "";
             public string? FullName { get; set; }
             public string Role { get; set; } = "";
+            public string? AssignedRoom { get; set; }   // Doctor/Nurse only
         }
 
         // Admin-only: create a new staff account. This is how you add
@@ -167,6 +227,13 @@ namespace QuickMend1.Controllers
                 return BadRequest(new { error = "Role must be one of: " + string.Join(", ", ValidRoles) });
             if (await _db.StaffUsers.AnyAsync(u => u.Username == req.Username))
                 return Conflict(new { error = "That username is already taken." });
+            string? room = null;
+            if (IsClinicianRole(req.Role))
+            {
+                var (resolved, roomError) = await ResolveAssignedRoomAsync(req.AssignedRoom);
+                if (roomError != null) return BadRequest(new { error = roomError });
+                room = resolved;
+            }
 
             var user = new StaffUser
             {
@@ -175,13 +242,14 @@ namespace QuickMend1.Controllers
                 Role = req.Role,
                 IsActive = true,
                 CreatedAt = DateTime.Now,
-                SecurityStamp = NewStamp()
+                SecurityStamp = NewStamp(),
+                AssignedRoom = room
             };
             user.PasswordHash = Hasher.HashPassword(user, req.Password);
 
             _db.StaffUsers.Add(user);
             await _db.SaveChangesAsync();
-            return Ok(new { user.Id, user.Username, user.FullName, user.Role });
+            return Ok(new { user.Id, user.Username, user.FullName, user.Role, user.AssignedRoom });
         }
 
         [HttpGet("users")]
@@ -190,9 +258,36 @@ namespace QuickMend1.Controllers
         {
             var users = await _db.StaffUsers
                 .OrderBy(u => u.Username)
-                .Select(u => new { u.Id, u.Username, u.FullName, u.Role, u.IsActive, u.CreatedAt })
+                .Select(u => new { u.Id, u.Username, u.FullName, u.Role, u.IsActive, u.CreatedAt, u.AssignedRoom, u.OnDuty })
                 .ToListAsync();
             return Ok(users);
+        }
+
+        // Admin-only: the rooms that exist now (for the room picker).
+        [HttpGet("rooms")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> ListRooms() =>
+            Ok(await QueueApiController.AllRoomsAsync(_db, _config));
+
+        public class AssignRoomRequest
+        {
+            public string? Room { get; set; }
+        }
+
+        // Admin-only: move a doctor/nurse to another room (or a new one).
+        [HttpPost("users/{id:int}/room")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> AssignRoom(int id, [FromBody] AssignRoomRequest req)
+        {
+            var user = await _db.StaffUsers.FindAsync(id);
+            if (user == null) return NotFound(new { error = "Account not found." });
+            if (!IsClinicianRole(user.Role))
+                return BadRequest(new { error = "Only doctor and nurse accounts have a room." });
+            var (room, roomError) = await ResolveAssignedRoomAsync(req.Room);
+            if (roomError != null) return BadRequest(new { error = roomError });
+            user.AssignedRoom = room;
+            await _db.SaveChangesAsync();
+            return Ok(new { user.Id, user.AssignedRoom });
         }
 
         private bool IsCurrentUser(StaffUser user) =>
@@ -221,6 +316,8 @@ namespace QuickMend1.Controllers
                 return BadRequest(new { error = "This is the last active Admin account, so it can't be deactivated." });
 
             user.IsActive = false;
+            user.OnDuty = false;
+            user.OnDutySince = null;
             await _db.SaveChangesAsync();
             await transaction.CommitAsync();
             return Ok();
