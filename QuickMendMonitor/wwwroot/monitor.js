@@ -129,6 +129,7 @@
                 weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila'
             });
             showNext(Array.isArray(data.next) ? data.next : []);
+            fitScreen();
             lastUpdated = new Date();
             connectionStatus.textContent = `Live · updated ${lastUpdated.toLocaleTimeString('en-PH', timeFmt)}`;
             connectionStatus.classList.remove('monitor-error');
@@ -165,6 +166,27 @@
         fullscreenButton.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
     });
 
+    // Keep everything on one screen: shrink the big number if it is wider
+    // than its card, and hide "Up next" rows that would run off the bottom.
+    function fitScreen() {
+        nowServing.style.fontSize = '';
+        const room = nowCard.clientWidth * 0.92;
+        if (nowServing.scrollWidth > room) {
+            const size = parseFloat(getComputedStyle(nowServing).fontSize);
+            nowServing.style.fontSize = Math.floor(size * room / nowServing.scrollWidth) + 'px';
+        }
+        const rows = Array.from(nextList.children);
+        rows.forEach(row => { row.hidden = false; });
+        const bottom = nextList.getBoundingClientRect().bottom;
+        rows.forEach(row => { if (row.getBoundingClientRect().bottom > bottom + 1) row.hidden = true; });
+    }
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(fitScreen, 100);
+    });
+
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitScreen);
     refresh();
     window.setInterval(refresh, 5000);
 })();

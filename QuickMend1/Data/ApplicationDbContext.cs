@@ -14,6 +14,7 @@ namespace QuickMend1.Data
         public DbSet<QueueTicketEvent> QueueTicketEvents => Set<QueueTicketEvent>();
         public DbSet<ConsultRoom> ConsultRooms => Set<ConsultRoom>();
         public DbSet<PatientRecordAudit> PatientRecordAudits => Set<PatientRecordAudit>();
+        public DbSet<StaffDutyLog> StaffDutyLogs => Set<StaffDutyLog>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -72,6 +73,23 @@ namespace QuickMend1.Data
                 e.Property(x => x.By).HasColumnName("by_user").HasMaxLength(50);
                 e.Property(x => x.At).HasColumnName("at");
                 e.HasIndex(x => x.TicketId);
+            });
+
+            modelBuilder.Entity<StaffDutyLog>(e =>
+            {
+                e.ToTable("staff_duty_log");
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).HasColumnName("id");
+                e.Property(x => x.StaffUserId).HasColumnName("staff_user_id");
+                e.Property(x => x.Username).HasColumnName("username").HasMaxLength(50);
+                e.Property(x => x.FullName).HasColumnName("full_name").HasMaxLength(100);
+                e.Property(x => x.Role).HasColumnName("role").HasMaxLength(20);
+                e.Property(x => x.Room).HasColumnName("room").HasMaxLength(30);
+                e.Property(x => x.IsIn).HasColumnName("is_in");
+                e.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(40);
+                e.Property(x => x.At).HasColumnName("at");
+                e.Property(x => x.By).HasColumnName("by_user").HasMaxLength(50);
+                e.HasIndex(x => x.At);
             });
 
             modelBuilder.Entity<PatientRecordAudit>(e =>

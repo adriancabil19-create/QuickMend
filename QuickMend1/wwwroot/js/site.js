@@ -345,11 +345,11 @@ const ROLE_NAV = {
     // The Live monitor shortcut is for whoever sets up the waiting-room TV.
     Receptionist: ['nav-queue', 'nav-display'],
     // Nurse/Doctor get a read-only view of the queue (the "nurse's panel").
-    Nurse: ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary'],
-    Doctor: ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary'],
+    Nurse: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-summary'],
+    Doctor: ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-summary'],
     Admin: ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers', 'nav-display']
 };
-const ALL_GATED_NAV = ['nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers', 'nav-display'];
+const ALL_GATED_NAV = ['nav-mypatients', 'nav-queue', 'nav-forms', 'nav-records', 'nav-summary', 'nav-manageusers', 'nav-display'];
 
 function applyRoleVisibility(role) {
     const allowed = ROLE_NAV[role] || [];
@@ -398,7 +398,9 @@ function showDashboard() {
     // Land on whichever tab this role actually has access to, instead of
     // always defaulting to a tab (like Queue List) a Nurse/Doctor account
     // can't see.
-    const landingTab = (currentUser && ['Receptionist', 'Doctor'].includes(currentUser.role)) ? 'queue' : 'overview';
+    const landingTab = !currentUser ? 'overview'
+        : ['Doctor', 'Nurse'].includes(currentUser.role) ? 'mypatients'
+        : currentUser.role === 'Receptionist' ? 'queue' : 'overview';
     switchTab(landingTab);
     resetIdleTimer();
 }
@@ -517,7 +519,8 @@ async function loadUsersList() {
                     : '<span style="color:var(--ink-3);">-</span>'}</td>
                 <td>${u.isActive ? '<span style="color:var(--success); font-weight:bold;">Active</span>' : '<span style="color:var(--danger);">Deactivated</span>'}</td>
                 <td>
-                    ${isClinicianRole(u.role) ? `<button type="button" class="user-action-btn reset" onclick="changeUserRoom(${u.id})">Change Room</button>` : ''}
+                    ${isClinicianRole(u.role) ? `<button type="button" class="user-action-btn reset" onclick="changeUserRoom(${u.id})">Change Room</button>
+                    <button type="button" class="user-action-btn reset" onclick="showDutyFor(${u.id})">Time in records</button>` : ''}
                     <button type="button" class="user-action-btn reset" onclick="resetUserPassword(${u.id})">Reset Password</button>
                     ${u.isActive
                 ? `<button type="button" class="user-action-btn toggle" onclick="deactivateUser(${u.id})">Deactivate</button>`
@@ -530,6 +533,7 @@ async function loadUsersList() {
         tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:20px; color:var(--danger);">Could not reach the server.</td></tr>`;
     }
     await loadRoomOptions();
+    syncDutyUserOptions();
 }
 
 // --- Room assignment (Admin) ---
@@ -716,7 +720,8 @@ function switchTab(tabId) {
         if (examForm) examForm.reset();
         examPrefilledName = '';
     }
-    const sections = ['overview', 'forms', 'pedia', 'childhealth', 'checkup', 'records', 'single-record', 'queue', 'summary', 'manageusers'];
+    if (tabId !== 'single-record') profileReturnTab = 'records';
+    const sections = ['overview', 'mypatients', 'forms', 'pedia', 'childhealth', 'checkup', 'records', 'single-record', 'queue', 'summary', 'manageusers'];
 
     sections.forEach(s => {
         const el = document.getElementById('tab-' + s) || document.getElementById(s + '-section') || document.getElementById(s);
@@ -736,6 +741,11 @@ function switchTab(tabId) {
             if (navQueue) navQueue.classList.add('active');
             updateQueueUI();
         }
+    } else if (tabId === 'mypatients') {
+        document.getElementById('tab-mypatients').style.display = 'block';
+        title.innerText = "My patients";
+        document.getElementById('nav-mypatients').classList.add('active');
+        loadMyPatients();
     } else if (tabId === 'overview') {
         document.getElementById('tab-overview').style.display = 'block';
         title.innerText = "Today";
@@ -781,6 +791,8 @@ function switchTab(tabId) {
             const navUsers = document.getElementById('nav-manageusers');
             if (navUsers) navUsers.classList.add('active');
             loadUsersList();
+            if (!document.getElementById('dutyFrom').value) setDutyRange('today');
+            else loadDutyLog();
         }
     }
 }
@@ -1100,7 +1112,10 @@ function renderMyRoom(rooms) {
             ? `<p class="my-room-label">Assisting</p>
                <p class="my-room-now"><span class="my-room-num">${escapeHtml(room.current.queueNum)}</span> ${escapeHtml(room.current.patientName)}
                    <small>called ${escapeHtml(roomTime(room.current.servedAt))}</small></p>
-               <button type="button" class="btn btn-primary my-room-done" data-focus-key="mydone" onclick="markRoomDone('${escapeAttr(room.name)}', this)">Done, ready for next</button>`
+               <div class="my-room-actions">
+                   <button type="button" class="btn outline-btn my-room-done" data-focus-key="myopen" onclick="switchTab('mypatients')">View patient</button>
+                   <button type="button" class="btn btn-primary my-room-done" data-focus-key="mydone" onclick="markRoomDone('${escapeAttr(room.name)}', this)">Done, ready for next</button>
+               </div>`
             : `<p class="my-room-status">Busy.</p>
                <button type="button" class="btn btn-primary my-room-done" data-focus-key="mydone" onclick="markRoomDone('${escapeAttr(room.name)}', this)">Ready for next patient</button>`));
 }
@@ -2227,6 +2242,8 @@ setInterval(async () => {
     queuePollInProgress = true;
     try {
         await Promise.all([updateQueueUI(), updateDashboardStats()]);
+        const myTab = document.getElementById('tab-mypatients');
+        if (isClinician() && myTab && myTab.style.display !== 'none') await loadMyPatients();
         // Keep Patient Records fresh so newly registered patients appear
         // without a manual refresh (only for roles allowed to see records).
         const recordsTab = document.getElementById('tab-records');
@@ -2688,7 +2705,7 @@ async function viewPatientRecord(id) {
     currentProfileId = rec.id;
     currentProfileUpdatedAt = rec.updatedAt || null;
 
-    const tabs =['overview', 'records', 'forms', 'pedia', 'childhealth', 'checkup', 'single-record', 'summary'];
+    const tabs = ['overview', 'mypatients', 'queue', 'records', 'forms', 'pedia', 'childhealth', 'checkup', 'single-record', 'summary', 'manageusers'];
     tabs.forEach(tab => { const el = document.getElementById('tab-' + tab) || document.getElementById(tab + '-section'); if (el) el.style.display = 'none'; });
 
     setProfileTitle(rec);
@@ -2723,6 +2740,8 @@ async function viewPatientRecord(id) {
         }
     });
 
+    const back = document.getElementById('profileBackBtn');
+    if (back) back.textContent = profileReturnTab === 'mypatients' ? '← Back to my patients' : '← Back to patient records';
     document.getElementById('tab-single-record').style.display = 'block';
     window.scrollTo(0, 0);
 }
@@ -2792,10 +2811,15 @@ async function reloadProfileFromServer(id) {
     await viewPatientRecord(id);
 }
 
-function backToRecords() { switchTab('records'); }
+function backToRecords() { switchTab(profileReturnTab || 'records'); }
 function backToProfile() {
-    if (currentProfileId) { viewPatientRecord(currentProfileId); }
-    else { switchTab('records'); }
+    if (currentProfileId) {
+        // switchTab() reset the way back; keep it while moving between a
+        // patient's forms and profile.
+        profileReturnTab = profileReturnFromForm;
+        viewPatientRecord(currentProfileId);
+    }
+    else { switchTab(profileReturnTab || 'records'); }
 }
 
 // "First, Middle, Last" (or just spaces) -> name parts
@@ -2837,6 +2861,7 @@ function fillExamFormFromProfile() {
 async function switchTabFromProfile(tabId) {
     const recordId = currentProfileId;
     const currentCaseNo = document.getElementById('viewCaseNum').value.trim();
+    profileReturnFromForm = profileReturnTab;
     document.getElementById('tab-single-record').style.display = 'none';
     switchTab(tabId);            // this also clears linkedRecordId and the exam form
     linkedRecordId = recordId;   // so set the link after it
@@ -2901,3 +2926,282 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('scroll', () => closeRowMenus(), true);
 window.addEventListener('resize', () => closeRowMenus());
+
+// ======================================================================
+// MY PATIENTS (Doctor / Nurse)
+// The patients the desk called to the room the Admin assigned this
+// doctor/nurse, newest first. "Assisting now" is the one in the room; the
+// buttons open the patient's profile, vital signs or forms. The server only
+// returns this person's own room.
+// ======================================================================
+let profileReturnTab = 'records';
+let profileReturnFromForm = 'records';
+let myPatientsLoading = false;
+let lastAssistingNum = null;
+
+async function loadMyPatients() {
+    if (myPatientsLoading || !isClinician()) return;
+    myPatientsLoading = true;
+    try {
+        const res = await fetch('/api/queue/my-patients', { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Could not load your patients.');
+        renderMyPatients(data);
+    } catch (err) {
+        console.error(err);
+        setRows(document.getElementById('mpCurrent'),
+            `<p class="mp-error" role="alert">Could not load your patients. Check the connection; this page retries every few seconds.</p>`);
+    } finally {
+        myPatientsLoading = false;
+    }
+}
+
+function mpFullName(p) {
+    const r = p.record;
+    if (r && (r.lastName || r.firstName)) {
+        return [r.lastName, [r.firstName, r.middleName].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    }
+    return p.patientName || 'Unknown patient';
+}
+
+function mpProgress(p) {
+    const r = p.record;
+    if (!r) return '<span class="mp-step is-missing">No record</span>';
+    const nurse = currentUser && currentUser.role === 'Nurse';
+    const steps = [
+        `<span class="mp-step ${r.hasVitals ? 'is-done' : ''}">${r.hasVitals ? '✔' : '○'} Vital signs</span>`,
+        `<span class="mp-step ${r.hasDiagnosis ? 'is-done' : ''}">${r.hasDiagnosis ? '✔' : '○'} Diagnosis${nurse ? ' (doctor)' : ''}</span>`
+    ];
+    if (r.forms && r.forms.length) steps.push(`<span class="mp-step is-done">✔ ${r.forms.map(escapeHtml).join(', ')}</span>`);
+    return steps.join('');
+}
+
+function mpVital(label, value, unit) {
+    return `<div class="mp-vital"><dt>${label}</dt><dd>${value ? escapeHtml(value) + (unit ? ` <small>${unit}</small>` : '') : '<span class="mp-muted">-</span>'}</dd></div>`;
+}
+
+function renderMyPatients(data) {
+    const nurse = currentUser && currentUser.role === 'Nurse';
+    setText('mpRoom', data.room ? data.room : 'No room assigned');
+    setText('mpRoomSub', data.room
+        ? (data.onDuty ? 'You are In. The desk can send patients to your room.' : 'You are Out. The desk will not send new patients to you.')
+        : 'Ask the Admin to assign your room under Staff accounts.');
+    setRows(document.getElementById('mpDuty'), data.room
+        ? `<button type="button" class="btn ${data.onDuty ? 'outline-btn' : 'btn-primary'} mp-btn" data-focus-key="mpduty"
+               onclick="setMyDuty(${!data.onDuty}, this).then(loadMyPatients)">${data.onDuty ? 'Time out' : 'Time in'}</button>`
+        : '');
+
+    const patients = data.patients || [];
+    const current = patients.find(p => p.isCurrent);
+    const badge = document.getElementById('myPatientsBadge');
+    if (badge) { badge.textContent = current ? '1' : ''; badge.style.display = current ? '' : 'none'; }
+    if (current && lastAssistingNum !== null && current.queueNum !== lastAssistingNum) {
+        notify(`${current.queueNum} ${mpFullName(current)} was sent to ${data.room}.`, 'info');
+    }
+    lastAssistingNum = current ? current.queueNum : '';
+
+    const currentEl = document.getElementById('mpCurrent');
+    if (!data.room) {
+        setRows(currentEl, '<p class="mp-empty-big">You have no room yet, so no patients are sent to you.</p>');
+    } else if (!current) {
+        setRows(currentEl, `<p class="mp-empty-big">No patient in ${escapeHtml(data.room)} right now.</p>
+            <p class="mp-muted">${data.onDuty ? 'When the desk calls the next patient to your room, they appear here.' : 'Press Time in when you are ready to receive patients.'}</p>`);
+    } else {
+        const r = current.record;
+        const priority = PRIORITY_CATEGORIES.includes(current.patientCategory);
+        const facts = r ? [r.age ? `${escapeHtml(r.age)} yrs` : '', escapeHtml(r.gender || ''), r.bday ? `Born ${escapeHtml(r.bday)}` : '',
+                           r.caseNo ? `Case #${escapeHtml(r.caseNo)}` : 'No case no. yet'].filter(Boolean).join(' · ') : '';
+        const rid = r ? r.id : null;
+        const done = `<button type="button" class="btn outline-btn mp-btn mp-done" data-focus-key="mpdone"
+                        onclick="markRoomDone('${escapeAttr(data.room)}', this).then(loadMyPatients)">Done, ready for next</button>`;
+        setRows(currentEl, `
+            <div class="mp-patient">
+                <div class="mp-patient-head">
+                    <span class="mp-num">${escapeHtml(current.queueNum)}</span>
+                    <div>
+                        <p class="mp-name">${escapeHtml(mpFullName(current))}</p>
+                        <p class="mp-facts">${facts}</p>
+                        <p class="mp-tags">
+                            <span class="mp-tag">${escapeHtml(current.ticketType)}</span>
+                            ${priority ? `<span class="mp-tag is-priority">${escapeHtml(current.patientCategory)}${current.priorityVerified ? '' : ' (not verified)'}</span>` : ''}
+                            <span class="mp-muted">Called ${escapeHtml(roomTime(current.servedAt))}</span>
+                        </p>
+                    </div>
+                </div>
+                ${r ? `
+                <div class="mp-grid">
+                    <div>
+                        <h3 class="mp-sub">Reason for visit</h3>
+                        <p class="mp-complaint">${r.chiefComplaint ? escapeHtml(r.chiefComplaint) : '<span class="mp-muted">Not given</span>'}</p>
+                        <h3 class="mp-sub">Contact</h3>
+                        <p class="mp-muted">${escapeHtml(r.contact || '-')} · ${escapeHtml(r.address || '-')}</p>
+                    </div>
+                    <div>
+                        <h3 class="mp-sub">Vital signs</h3>
+                        <dl class="mp-vitals">
+                            ${mpVital('Blood pressure', r.bloodPressure, 'mmHg')}
+                            ${mpVital('Temperature', r.temperature, '°C')}
+                            ${mpVital('Heart rate', r.heartRate, 'bpm')}
+                            ${mpVital('Weight', r.weight, 'kg')}
+                            ${mpVital('Height', r.height, 'cm')}
+                        </dl>
+                    </div>
+                </div>
+                <p class="mp-progress">${mpProgress(current)}</p>
+                <div class="mp-actions">
+                    <button type="button" class="btn btn-primary mp-btn" data-focus-key="mpstart" onclick="openMyPatient(${rid}, ${nurse ? "'vitals'" : "'diagnosis'"})">${nurse ? 'Record vital signs' : 'Start consultation'}</button>
+                    ${nurse ? '' : `<button type="button" class="btn outline-btn mp-btn" data-focus-key="mpexam" onclick="openMyPatient(${rid}, 'checkup')">Medical examination</button>`}
+                    <button type="button" class="btn outline-btn mp-btn" data-focus-key="mpprofile" onclick="openMyPatient(${rid})">Full patient record</button>
+                    ${done}
+                </div>`
+                : `<p class="mp-error">No patient record was found for this ticket. Search for the patient under Patient records.</p>
+                <div class="mp-actions">${done}</div>`}
+            </div>`);
+    }
+
+    const seen = patients.filter(p => p !== current);
+    setText('mpSeenCount', seen.length ? `${seen.length} patient${seen.length === 1 ? '' : 's'}` : '');
+    setRows(document.getElementById('mpSeenBody'), seen.length
+        ? seen.map(p => `
+            <tr>
+                <td><strong>${escapeHtml(p.queueNum)}</strong></td>
+                <td>${escapeHtml(mpFullName(p))}</td>
+                <td>${p.record && p.record.chiefComplaint ? escapeHtml(p.record.chiefComplaint) : '<span class="mp-muted">-</span>'}</td>
+                <td>${escapeHtml(roomTime(p.servedAt))}</td>
+                <td>${p.consultDoneAt ? escapeHtml(roomTime(p.consultDoneAt)) : '<span class="mp-muted">-</span>'}</td>
+                <td><span class="mp-progress">${mpProgress(p)}</span></td>
+                <td>${p.record ? `<button type="button" class="user-action-btn reset" data-focus-key="mpopen-${escapeAttr(p.queueNum)}" onclick="openMyPatient(${p.record.id})">Open</button>` : ''}</td>
+            </tr>`).join('')
+        : `<tr><td colspan="7" class="mp-empty">No other patients in your room today.</td></tr>`);
+}
+
+// Opens the patient's profile (always fresh from the server). focus:
+// 'vitals' -> blood pressure field, 'diagnosis' -> diagnosis field,
+// 'checkup' -> the Medical Examination form filled from the profile.
+async function openMyPatient(recordId, focus) {
+    if (!recordId) return;
+    profileReturnTab = 'mypatients';
+    await reloadProfileFromServer(recordId);
+    if (currentProfileId !== recordId) return;
+    if (focus === 'checkup') { await switchTabFromProfile('checkup'); return; }
+    const field = document.getElementById(focus === 'vitals' ? 'viewBP' : focus === 'diagnosis' ? 'viewDiagnosis' : '');
+    if (field) {
+        field.scrollIntoView({ block: 'center' });
+        field.focus({ preventScroll: true });
+    }
+}
+
+// ======================================================================
+// TIME IN RECORDS (Admin)
+// Every doctor/nurse Time in / Time out, and the automatic Outs (signing
+// out, deactivation, room change), shown as sessions with hours.
+// ======================================================================
+let dutyLogData = null;
+
+function manilaDay(offsetDays) {
+    const d = new Date(Date.now() + (offsetDays || 0) * 86400000);
+    return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+}
+
+function setDutyRange(kind) {
+    const from = document.getElementById('dutyFrom');
+    const to = document.getElementById('dutyTo');
+    if (!from || !to) return;
+    to.value = manilaDay(0);
+    if (kind === 'week') from.value = manilaDay(-6);
+    else if (kind === 'month') from.value = to.value.substring(0, 8) + '01';
+    else from.value = to.value;
+    loadDutyLog();
+}
+
+function showDutyFor(userId) {
+    const select = document.getElementById('dutyUser');
+    if (select) select.value = String(userId);
+    if (!document.getElementById('dutyFrom').value) setDutyRange('week');
+    else loadDutyLog();
+    document.getElementById('dutyLogCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// Fills the Staff filter from the accounts list (doctors and nurses only).
+function syncDutyUserOptions() {
+    const select = document.getElementById('dutyUser');
+    if (!select) return;
+    const keep = select.value;
+    const people = staffUsersCache.filter(u => isClinicianRole(u.role));
+    select.innerHTML = '<option value="">All doctors &amp; nurses</option>' + people.map(u =>
+        `<option value="${u.id}">${escapeHtml(u.fullName || u.username)} (${escapeHtml(u.role)})</option>`).join('');
+    if (people.some(u => String(u.id) === keep)) select.value = keep;
+}
+
+function formatDutyMinutes(min) {
+    const h = Math.floor(min / 60), m = min % 60;
+    return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}
+
+function formatDutyStamp(ts) {
+    if (!ts) return '';
+    return new Date(ts).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+async function loadDutyLog() {
+    const body = document.getElementById('dutyLogBody');
+    const from = document.getElementById('dutyFrom').value;
+    const to = document.getElementById('dutyTo').value;
+    const user = document.getElementById('dutyUser').value;
+    if (!from || !to) return;
+    syncDutyUserOptions();
+    const qs = new URLSearchParams({ from, to });
+    if (user) qs.set('userId', user);
+    try {
+        const res = await fetch(`/api/auth/duty-log?${qs}`, { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            body.innerHTML = `<tr><td colspan="7" class="mp-empty" style="color:var(--danger);">${escapeHtml(data.error || 'Could not load the records.')}</td></tr>`;
+            return;
+        }
+        dutyLogData = data;
+        document.getElementById('dutyCsvBtn').disabled = !data.sessions.length;
+        document.getElementById('dutyTotals').innerHTML = data.totals.length
+            ? data.totals.map(t => `<span class="duty-total">
+                    <strong>${escapeHtml(t.fullName || t.username)}</strong> ${escapeHtml(t.role)}
+                    · ${formatDutyMinutes(t.minutes)} · ${t.sessions} time${t.sessions === 1 ? '' : 's'} in
+                    ${t.stillIn ? '<em class="duty-in">In now</em>' : ''}</span>`).join('')
+            : '';
+        body.innerHTML = data.sessions.length
+            ? data.sessions.map(s => `
+                <tr>
+                    <td>${escapeHtml(s.fullName || s.username)}</td>
+                    <td>${escapeHtml(s.role)}</td>
+                    <td>${escapeHtml(s.room || '-')}</td>
+                    <td>${s.timeIn ? escapeHtml(formatDutyStamp(s.timeIn)) : '<span class="mp-muted">before this range</span>'}</td>
+                    <td>${s.timeOut ? escapeHtml(formatDutyStamp(s.timeOut)) : s.stillIn ? '<em class="duty-in">Still In</em>' : '<span class="mp-muted">-</span>'}</td>
+                    <td>${formatDutyMinutes(s.minutes)}</td>
+                    <td>${escapeHtml(s.outReason || (s.stillIn ? '' : '-'))}${s.outBy && s.outBy !== s.username ? ` <span class="mp-muted">by ${escapeHtml(s.outBy)}</span>` : ''}</td>
+                </tr>`).join('')
+            : `<tr><td colspan="7" class="mp-empty">No Time in records for these dates.</td></tr>`;
+    } catch (err) {
+        console.error(err);
+        body.innerHTML = `<tr><td colspan="7" class="mp-empty" style="color:var(--danger);">Could not reach the server.</td></tr>`;
+    }
+}
+
+function downloadDutyCsv() {
+    if (!dutyLogData || !dutyLogData.sessions.length) return;
+    const cell = v => {
+        let text = v == null ? '' : String(v);
+        if (/^[=+\-@]/.test(text)) text = "'" + text;   // no spreadsheet formulas
+        return `"${text.replace(/"/g, '""')}"`;
+    };
+    const rows = [['Name', 'Username', 'Role', 'Room', 'Time in', 'Time out', 'Minutes', 'How it ended']]
+        .concat(dutyLogData.sessions.map(s => [s.fullName || '', s.username, s.role, s.room || '',
+            s.timeIn ? formatDutyStamp(s.timeIn) : 'before range', s.timeOut ? formatDutyStamp(s.timeOut) : (s.stillIn ? 'Still In' : ''),
+            s.minutes, s.outReason || '']));
+    const blob = new Blob(['﻿' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `time-in-records_${dutyLogData.from}_to_${dutyLogData.to}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}

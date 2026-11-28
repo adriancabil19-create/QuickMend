@@ -141,7 +141,7 @@ namespace QuickMend1.Controllers
             if (User.Identity?.IsAuthenticated == true && IsClinicianRole(User.FindFirstValue(ClaimTypes.Role)))
             {
                 var me = await _db.StaffUsers.FirstOrDefaultAsync(u => u.Username == User.Identity!.Name);
-                if (me != null && me.OnDuty) { me.OnDuty = false; me.OnDutySince = null; await _db.SaveChangesAsync(); }
+                if (me != null && me.OnDuty) { SetOnDuty(me, false, "Signed out"); await _db.SaveChangesAsync(); }
             }
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Ok();
@@ -190,11 +190,140 @@ namespace QuickMend1.Controllers
                 return BadRequest(new { error = "You have no room assigned yet. Ask the Admin to assign your room." });
             if (me.OnDuty != req.OnDuty)
             {
-                me.OnDuty = req.OnDuty;
-                me.OnDutySince = req.OnDuty ? DateTime.Now : null;
+                SetOnDuty(me, req.OnDuty, req.OnDuty ? "Time in" : "Time out");
                 await _db.SaveChangesAsync();
             }
             return Ok(new { onDuty = me.OnDuty, onDutySince = me.OnDutySince, assignedRoom = me.AssignedRoom });
+        }
+
+        // Every In/Out change goes through here so the Admin's Time in
+        // records are complete. The caller saves.
+        private void SetOnDuty(StaffUser user, bool onDuty, string reason)
+        {
+            var now = DateTime.Now;
+            user.OnDuty = onDuty;
+            user.OnDutySince = onDuty ? now : null;
+            _db.StaffDutyLogs.Add(new StaffDutyLog
+            {
+                StaffUserId = user.Id,
+                Username = user.Username,
+                FullName = user.FullName,
+                Role = user.Role,
+                Room = user.AssignedRoom,
+                IsIn = onDuty,
+                Reason = reason,
+                At = now,
+                By = User.Identity?.Name is { } by ? (by.Length > 50 ? by[..50] : by) : null
+            });
+        }
+
+        // GET /api/auth/duty-log?from=2026-11-01&to=2026-11-30&userId=5
+        // Admin: doctor/nurse Time in records as sessions (in -> out) with
+        // the hours worked, plus totals per person. At most 92 days.
+        [HttpGet("duty-log")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> DutyLog([FromQuery] string? from, [FromQuery] string? to, [FromQuery] int? userId)
+        {
+            static bool ParseDay(string? v, out DateTime d) =>
+                DateTime.TryParseExact(v, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out d);
+            var start = DateTime.Today;
+            var end = DateTime.Today;
+            if (!string.IsNullOrEmpty(from) && !ParseDay(from, out start))
+                return BadRequest(new { error = "Dates must use the yyyy-MM-dd format." });
+            if (!string.IsNullOrEmpty(to) && !ParseDay(to, out end))
+                return BadRequest(new { error = "Dates must use the yyyy-MM-dd format." });
+            if (string.IsNullOrEmpty(to) && !string.IsNullOrEmpty(from)) end = start;
+            if (end < start) return BadRequest(new { error = "The end date is before the start date." });
+            if ((end - start).TotalDays > 92) return BadRequest(new { error = "Choose a range of at most 92 days." });
+            var endExclusive = end.AddDays(1);
+
+            // The last entry before the range tells whether someone was
+            // already In when it started (a shift that crosses midnight).
+            var q = _db.StaffDutyLogs.AsNoTracking();
+            if (userId is int uid) q = q.Where(l => l.StaffUserId == uid);
+            var inRange = await q.Where(l => l.At >= start && l.At < endExclusive).OrderBy(l => l.At).ThenBy(l => l.Id).ToListAsync();
+            var before = await q.Where(l => l.At < start)
+                .GroupBy(l => l.StaffUserId)
+                .Select(g => g.OrderByDescending(l => l.At).ThenByDescending(l => l.Id).First())
+                .ToListAsync();
+
+            var now = DateTime.Now;
+            var sessions = new List<DutySession>();
+            foreach (var group in before.Where(l => l.IsIn).Concat(inRange).GroupBy(l => l.StaffUserId))
+            {
+                DutySession? open = null;
+                foreach (var log in group.OrderBy(l => l.At).ThenBy(l => l.Id))
+                {
+                    if (log.IsIn)
+                    {
+                        if (open != null) { open.OutReason = "No Time out recorded"; sessions.Add(open); }
+                        open = new DutySession(log.StaffUserId, log.Username, log.FullName, log.Role, log.Room, log.At, log.Reason);
+                    }
+                    else
+                    {
+                        var s = open ?? new DutySession(log.StaffUserId, log.Username, log.FullName, log.Role, log.Room, null, null);
+                        s.Out = log.At;
+                        s.OutReason = log.Reason;
+                        s.OutBy = log.By;
+                        sessions.Add(s);
+                        open = null;
+                    }
+                }
+                if (open != null) sessions.Add(open);
+            }
+
+            // Minutes counted only inside the chosen range; an open session
+            // counts up to now.
+            foreach (var s in sessions)
+            {
+                var a = s.In ?? start;
+                var b = s.Out ?? (now < endExclusive ? now : endExclusive);
+                if (a < start) a = start;
+                if (b > endExclusive) b = endExclusive;
+                s.Minutes = b > a ? (int)Math.Round((b - a).TotalMinutes) : 0;
+            }
+
+            var ordered = sessions.OrderByDescending(s => s.In ?? s.Out).ToList();
+            var totals = sessions.GroupBy(s => s.StaffUserId).Select(g => new
+            {
+                staffUserId = g.Key,
+                username = g.First().Username,
+                fullName = g.First().FullName,
+                role = g.First().Role,
+                sessions = g.Count(),
+                minutes = g.Sum(s => s.Minutes),
+                stillIn = g.Any(s => s.Out == null)
+            }).OrderBy(t => t.fullName ?? t.username).ToList();
+
+            return Ok(new
+            {
+                from = start.ToString("yyyy-MM-dd"),
+                to = end.ToString("yyyy-MM-dd"),
+                totals,
+                sessions = ordered.Select(s => new
+                {
+                    s.StaffUserId, s.Username, s.FullName, s.Role, s.Room,
+                    timeIn = s.In, inReason = s.InReason,
+                    timeOut = s.Out, outReason = s.OutReason, outBy = s.OutBy,
+                    s.Minutes, stillIn = s.Out == null && s.OutReason == null
+                })
+            });
+        }
+
+        private sealed class DutySession(int staffUserId, string username, string? fullName, string role, string? room, DateTime? timeIn, string? inReason)
+        {
+            public int StaffUserId { get; } = staffUserId;
+            public string Username { get; } = username;
+            public string? FullName { get; } = fullName;
+            public string Role { get; } = role;
+            public string? Room { get; } = room;
+            public DateTime? In { get; } = timeIn;
+            public string? InReason { get; } = inReason;
+            public DateTime? Out { get; set; }
+            public string? OutReason { get; set; }
+            public string? OutBy { get; set; }
+            public int Minutes { get; set; }
         }
 
         public class CreateUserRequest
@@ -285,6 +414,12 @@ namespace QuickMend1.Controllers
                 return BadRequest(new { error = "Only doctor and nurse accounts have a room." });
             var (room, roomError) = await ResolveAssignedRoomAsync(req.Room);
             if (roomError != null) return BadRequest(new { error = roomError });
+            if (user.OnDuty && !string.Equals(user.AssignedRoom, room, StringComparison.OrdinalIgnoreCase))
+            {
+                SetOnDuty(user, false, "Room changed");
+                user.AssignedRoom = room;
+                SetOnDuty(user, true, "Room changed");
+            }
             user.AssignedRoom = room;
             await _db.SaveChangesAsync();
             return Ok(new { user.Id, user.AssignedRoom });
@@ -316,8 +451,7 @@ namespace QuickMend1.Controllers
                 return BadRequest(new { error = "This is the last active Admin account, so it can't be deactivated." });
 
             user.IsActive = false;
-            user.OnDuty = false;
-            user.OnDutySince = null;
+            if (user.OnDuty) SetOnDuty(user, false, "Account deactivated");
             await _db.SaveChangesAsync();
             await transaction.CommitAsync();
             return Ok();

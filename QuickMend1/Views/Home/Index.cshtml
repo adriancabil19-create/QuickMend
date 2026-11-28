@@ -230,6 +230,12 @@
                         <span class="menu-text">Today</span>
                     </button>
 
+                    <button type="button" class="menu-item" id="nav-mypatients" onclick="switchTab('mypatients')" style="display:none;">
+                        <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/><path d="M17 4h4M19 2v4"/></svg></span>
+                        <span class="menu-text">My patients</span>
+                        <span class="queue-nav-pending-badge" id="myPatientsBadge" style="display:none;"></span>
+                    </button>
+
                     <div class="menu-group">
                         <button type="button" class="menu-item" id="nav-forms" onclick="toggleSubmenu()" aria-expanded="false" aria-controls="submenu-patient">
                             <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span>
@@ -308,6 +314,47 @@
                                 </div>
                             </div>
                         </div>
+                    </div>
+
+                    <!-- Doctor / nurse: the patients the desk called to their room. -->
+                    <div id="tab-mypatients" style="display: none; padding: 20px;">
+                        <div class="mp-toolbar">
+                            <div>
+                                <p class="mp-room" id="mpRoom">Loading…</p>
+                                <p class="mp-room-sub" id="mpRoomSub"></p>
+                            </div>
+                            <div id="mpDuty"></div>
+                        </div>
+
+                        <section class="records-card mp-current" aria-labelledby="mpCurrentTitle">
+                            <h2 id="mpCurrentTitle" class="mp-section-title">Assisting now</h2>
+                            <div id="mpCurrent" aria-live="polite"></div>
+                        </section>
+
+                        <section class="records-card mp-seen" aria-labelledby="mpSeenTitle">
+                            <div class="mp-seen-head">
+                                <h2 id="mpSeenTitle" class="mp-section-title">Seen today</h2>
+                                <span id="mpSeenCount" class="mp-room-sub"></span>
+                            </div>
+                            <div class="table-scroll">
+                                <table class="patient-table mp-table">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Ticket</th>
+                                            <th scope="col">Patient</th>
+                                            <th scope="col">Reason for visit</th>
+                                            <th scope="col">Called</th>
+                                            <th scope="col">Finished</th>
+                                            <th scope="col">Progress</th>
+                                            <th scope="col"><span class="visually-hidden">Actions</span></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="mpSeenBody">
+                                        <tr><td colspan="7" class="mp-empty">Loading…</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
                     </div>
 
                     <div id="tab-queue" style="display: none; padding: 20px;">
@@ -687,6 +734,53 @@
                                 </table>
                             </div>
                         </div>
+
+                        <!-- Admin: doctor/nurse Time in / Time out records. -->
+                        <section class="records-card duty-card" id="dutyLogCard" aria-labelledby="dutyLogTitle">
+                            <div class="records-header">
+                                <h3 id="dutyLogTitle">Doctor &amp; nurse Time in records</h3>
+                            </div>
+                            <form class="duty-filters" id="dutyLogFilters" onsubmit="event.preventDefault(); loadDutyLog();">
+                                <div>
+                                    <label class="field-label" for="dutyFrom">From</label>
+                                    <input type="date" id="dutyFrom" class="form-input" required>
+                                </div>
+                                <div>
+                                    <label class="field-label" for="dutyTo">To</label>
+                                    <input type="date" id="dutyTo" class="form-input" required>
+                                </div>
+                                <div>
+                                    <label class="field-label" for="dutyUser">Staff</label>
+                                    <select id="dutyUser" class="form-input"><option value="">All doctors &amp; nurses</option></select>
+                                </div>
+                                <div class="duty-filter-actions">
+                                    <button type="submit" class="btn primary-btn duty-btn">Show</button>
+                                    <button type="button" class="btn outline-btn duty-btn" onclick="setDutyRange('today')">Today</button>
+                                    <button type="button" class="btn outline-btn duty-btn" onclick="setDutyRange('week')">Last 7 days</button>
+                                    <button type="button" class="btn outline-btn duty-btn" onclick="setDutyRange('month')">This month</button>
+                                    <button type="button" class="btn outline-btn duty-btn" id="dutyCsvBtn" onclick="downloadDutyCsv()" disabled>Download CSV</button>
+                                </div>
+                            </form>
+                            <div id="dutyTotals" class="duty-totals" aria-live="polite"></div>
+                            <div class="table-responsive">
+                                <table class="patient-table">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Name</th>
+                                            <th scope="col">Role</th>
+                                            <th scope="col">Room</th>
+                                            <th scope="col">Time in</th>
+                                            <th scope="col">Time out</th>
+                                            <th scope="col">Hours</th>
+                                            <th scope="col">How it ended</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="dutyLogBody">
+                                        <tr><td colspan="7" class="mp-empty">Loading…</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
                     </div>
 
                     <div id="tab-single-record" style="display: none; padding: 30px;">
@@ -818,7 +912,7 @@
                                 </div>
                             </div>
 
-                            <button type="button" class="btn outline-btn back-btn" onclick="backToRecords()">
+                            <button type="button" class="btn outline-btn back-btn" id="profileBackBtn" onclick="backToRecords()">
                                 ← Back to patient records
                             </button>
                         </div>

@@ -215,6 +215,25 @@ using (var scope = app.Services.CreateScope())
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         """);
 
+    await db.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS `staff_duty_log` (
+            `id` BIGINT NOT NULL AUTO_INCREMENT,
+            `staff_user_id` INT NOT NULL,
+            `username` VARCHAR(50) NOT NULL,
+            `full_name` VARCHAR(100) NULL,
+            `role` VARCHAR(20) NOT NULL,
+            `room` VARCHAR(30) NULL,
+            `is_in` TINYINT(1) NOT NULL,
+            `reason` VARCHAR(40) NOT NULL,
+            `at` DATETIME NOT NULL,
+            `by_user` VARCHAR(50) NULL,
+            PRIMARY KEY (`id`),
+            KEY `ix_staff_duty_log_at` (`at`),
+            KEY `ix_staff_duty_log_user` (`staff_user_id`, `at`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        """);
+
     var requiredColumns = new[]
     {
         (Table: "patient_records", Column: "form_data", Definition: "LONGTEXT NULL"),

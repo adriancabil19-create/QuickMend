@@ -1084,6 +1084,96 @@ namespace QuickMend1.Controllers
             return Ok(new { success = true });
         }
 
+        // GET /api/queue/my-patients?date=2026-11-29
+        // Doctor/Nurse "My patients": everyone the desk called to the room the
+        // Admin assigned them, newest first, with the patient record each
+        // ticket created at registration. Other rooms' patients are never
+        // returned (the room comes from the database, not the request).
+        [HttpGet("my-patients")]
+        [AllowAnonymous]
+        public async Task<IActionResult> MyPatients([FromQuery] string? date)
+        {
+            if (User.Identity?.IsAuthenticated != true) return Unauthorized();
+            if (!(User.IsInRole("Doctor") || User.IsInRole("Nurse")))
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "Only doctors and nurses have a patient list." });
+            var d = DateTime.Today;
+            if (!string.IsNullOrEmpty(date) && !TryParseServiceDate(date, out d))
+                return BadRequest(new { error = "Date must use the yyyy-MM-dd format." });
+
+            var me = await _db.StaffUsers.AsNoTracking()
+                .Where(u => u.Username == User.Identity!.Name)
+                .Select(u => new { u.AssignedRoom, u.OnDuty })
+                .FirstOrDefaultAsync();
+            var room = me?.AssignedRoom;
+            if (room == null)
+                return Ok(new { room = (string?)null, onDuty = false, serviceDate = d.ToString("yyyy-MM-dd"), patients = Array.Empty<object>() });
+
+            var tickets = await _db.QueueTickets.AsNoTracking()
+                .Where(t => t.ServiceDate == d && t.Room == room && t.Status == Served)
+                .OrderByDescending(t => t.ServedAt)
+                .ToListAsync();
+            var currentId = await _db.ConsultRooms.AsNoTracking()
+                .Where(r => r.Name == room).Select(r => r.CurrentTicketId).FirstOrDefaultAsync();
+            var nums = tickets.Select(t => t.QueueNum).ToList();
+            var records = await _db.PatientRecords.AsNoTracking()
+                .Where(r => r.ServiceDate == d && r.QueueNum != null && nums.Contains(r.QueueNum))
+                .ToListAsync();
+
+            static List<string> FormsSaved(string? json)
+            {
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(json) &&
+                        System.Text.Json.Nodes.JsonNode.Parse(json) is System.Text.Json.Nodes.JsonObject o)
+                        return o.Select(kv => kv.Key).ToList();
+                }
+                catch (System.Text.Json.JsonException) { }
+                return new List<string>();
+            }
+
+            var patients = tickets.Select(t =>
+            {
+                var r = records.Where(x => x.QueueNum == t.QueueNum).OrderByDescending(x => x.CreatedAt).FirstOrDefault();
+                return new
+                {
+                    t.QueueNum,
+                    t.TicketType,
+                    t.PatientName,
+                    t.PatientCategory,
+                    t.PriorityVerified,
+                    t.ServedAt,
+                    t.ConsultDoneAt,
+                    // The one the room is attending right now ("Assisting").
+                    isCurrent = currentId == t.Id && t.ConsultDoneAt == null,
+                    record = r == null ? null : new
+                    {
+                        r.Id,
+                        r.CaseNo,
+                        r.LastName,
+                        r.FirstName,
+                        r.MiddleName,
+                        r.Gender,
+                        r.Age,
+                        r.Bday,
+                        r.Contact,
+                        r.Address,
+                        r.ChiefComplaint,
+                        r.BloodPressure,
+                        r.Temperature,
+                        r.HeartRate,
+                        r.Weight,
+                        r.Height,
+                        hasVitals = !string.IsNullOrWhiteSpace(r.BloodPressure) || !string.IsNullOrWhiteSpace(r.Temperature) ||
+                                    !string.IsNullOrWhiteSpace(r.HeartRate) || !string.IsNullOrWhiteSpace(r.Weight),
+                        hasDiagnosis = !string.IsNullOrWhiteSpace(r.Diagnosis),
+                        forms = FormsSaved(r.FormData)
+                    }
+                };
+            }).ToList();
+
+            return Ok(new { room, onDuty = me!.OnDuty, serviceDate = d.ToString("yyyy-MM-dd"), patients });
+        }
+
         public class ScheduleRequest
         {
             public string? Time { get; set; }   // HH:mm, set by the receptionist

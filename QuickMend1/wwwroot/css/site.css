@@ -2419,7 +2419,8 @@ button.menu-item:hover, button.menu-item.active { background: rgb(255 255 255 / 
 .my-room-duty p { margin: 0; }
 .my-room-duty small { display: block; color: var(--ink-3); font-size: 0.85rem; }
 .my-room-duty.is-in { border-color: var(--success); background: var(--success-tint); }
-.my-room-duty .btn { margin: 0; }
+.my-room-duty .btn { margin: 0; width: auto; padding: 0 24px; }
+.my-room-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
 /* My room (doctor / nurse) */
 .my-room-card { padding: 20px; margin-bottom: 16px; }
@@ -2477,3 +2478,57 @@ button.menu-item:hover, button.menu-item.active { background: rgb(255 255 255 / 
 /* Lanes side by side only when each table has room for all its columns */
 .queue-lanes { grid-template-columns: 1fr !important; }
 @media (min-width: 1800px) { .queue-lanes { grid-template-columns: 1fr 1fr !important; } }
+
+/* --- My patients (doctor / nurse) --- */
+.mp-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    padding: 16px 20px; margin-bottom: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.mp-room { margin: 0; font-size: 1.35rem; font-weight: 800; color: var(--accent); }
+.mp-room-sub { margin: 2px 0 0; color: var(--ink-3); font-size: 0.9rem; }
+.btn.mp-btn { width: auto; margin: 0; padding: 0 22px; min-height: 46px; }
+.mp-current, .mp-seen { padding: 20px; }
+.mp-section-title { margin: 0 0 14px; font-size: 1.15rem; }
+.mp-seen-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.mp-patient-head { display: flex; align-items: flex-start; gap: 18px; flex-wrap: wrap; }
+.mp-num { font-size: 2.4rem; font-weight: 800; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.mp-name { margin: 0; font-size: 1.4rem; font-weight: 800; color: var(--ink); }
+.mp-facts { margin: 4px 0 0; color: var(--ink-2); }
+.mp-tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 0; }
+.mp-tag { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--accent-line); background: var(--accent-tint);
+    color: var(--accent); font-size: 0.8rem; font-weight: 700; }
+.mp-tag.is-priority { background: var(--warn-tint); border-color: var(--warn-line); color: var(--warn-ink); }
+.mp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin-top: 20px;
+    padding-top: 16px; border-top: 1px solid var(--line); }
+.mp-sub { margin: 0 0 6px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.mp-complaint { margin: 0 0 16px; font-size: 1.1rem; color: var(--ink); }
+.mp-vitals { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin: 0; }
+.mp-vital { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--sunken); }
+.mp-vital dt { font-size: 0.78rem; color: var(--ink-3); }
+.mp-vital dd { margin: 2px 0 0; font-weight: 700; font-size: 1.05rem; }
+.mp-vital small { font-weight: 400; color: var(--ink-3); }
+.mp-progress { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 0; }
+td .mp-progress { margin: 0; }
+.mp-step { padding: 2px 8px; border-radius: var(--radius-sm); background: var(--sunken); color: var(--ink-3); font-size: 0.8rem; font-weight: 600; }
+.mp-step.is-done { background: var(--success-tint); color: var(--success); }
+.mp-step.is-missing { background: var(--danger-tint); color: var(--danger); }
+.mp-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.mp-actions .mp-done { margin-left: auto; }
+.mp-muted { color: var(--ink-3); }
+.mp-empty-big { margin: 0 0 4px; font-size: 1.1rem; font-weight: 700; color: var(--ink-2); }
+.mp-empty { text-align: center; padding: 20px; color: var(--ink-3); font-style: italic; }
+.mp-error { margin: 12px 0 0; color: var(--danger); font-weight: 600; }
+@media (max-width: 760px) {
+    .mp-grid { grid-template-columns: 1fr; }
+    .mp-actions .mp-done { margin-left: 0; }
+}
+
+/* --- Time in records (Admin) --- */
+.duty-card { margin-top: 20px; }
+.duty-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; padding: 15px; border-bottom: 1px solid var(--line); }
+.duty-filters .form-input { margin: 0; }
+.duty-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn.duty-btn { width: auto; margin: 0; padding: 0 16px; min-height: 44px; font-size: 0.9rem; }
+.duty-totals { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 15px 0; }
+.duty-totals:empty { display: none; }
+.duty-total { padding: 6px 12px; border-radius: var(--radius-sm); background: var(--accent-tint); color: var(--ink-2); font-size: 0.9rem; }
+.duty-total strong { color: var(--accent); }
+.duty-in { font-style: normal; font-weight: 700; color: var(--success); }

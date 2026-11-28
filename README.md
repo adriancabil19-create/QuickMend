@@ -104,6 +104,18 @@ clinic before presenting the request as a guaranteed booking.
   work as before.
 - Rooms come from `Clinic:Rooms` plus every room assigned to an active doctor
   or nurse.
+- **My patients** (doctor/nurse landing tab) lists the patients the desk
+  called to *their* room today. **Assisting now** shows the patient's
+  details, reason for visit, vital signs and progress, with **Start
+  consultation** (doctor, opens the diagnosis), **Record vital signs**
+  (nurse), **Medical examination** and **Done, ready for next**. Below it,
+  **Seen today** lists earlier patients. The server returns only the
+  caller's own room (`GET /api/queue/my-patients`).
+- **Time in records** (Admin, under Staff accounts): every Time in / Time out
+  is saved in `staff_duty_log`, including the automatic Outs (signed out,
+  account deactivated, room changed). The report shows each shift with its
+  hours, totals per person, a date range of up to 92 days, a per-person
+  filter and a CSV download.
 
 ## Queue workflow
 
